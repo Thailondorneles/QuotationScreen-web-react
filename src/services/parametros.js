@@ -9,12 +9,16 @@ export function carregarTemaAmbiente() {
     });
 }
 
-export function getParametros() {
+function getParametros() {
     return consultarComCache('parametros', () =>
         unimedApi.get('parsConf', { timeout: 10000, params: { _atualizacao: Date.now() } }).then(response => {
             if (!Array.isArray(response.data?.items)) throw new Error('Resposta inválida dos parâmetros.');
             return response;
         }), Infinity);
+}
+
+export function getConfiguracoes() {
+    return unimedApi.get('configuracoes', { timeout: 10000 });
 }
 
 export async function atualizarParametro(id, parametro) {
@@ -27,8 +31,11 @@ let carregamento;
 export function carregarParametrosAplicacao() {
     if (!carregamento) {
         carregamento = getParametros()
-            .then(response => aplicarParametros(response.data?.items))
-            .catch(() => {});
+            .then(({ data }) => {
+                aplicarParametros(data.items);
+                return data.podeAcessarConfiguracoes === true;
+            })
+            .catch(() => false);
     }
     return carregamento;
 }

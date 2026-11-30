@@ -8,6 +8,8 @@ const { mensagemErroUnimed } = require('./services/erroUnimed');
 const { criarSessao } = require('./services/sessao');
 const { criarPrazosSessao } = require('./services/prazosSessao');
 const { criarConsultaCarteira } = require('./services/carteira');
+const { criarAcessoConfiguracoes, interpretarPerfis, parametrosDeAplicacao, ID_PERFIS_CONFIGURACOES } =
+  require('./services/acessoConfiguracoes');
 
 dotenv.config({ quiet: true });
 
@@ -69,6 +71,7 @@ async function consultarPerfil(codigoPessoa) {
 }
 
 const prazosSessao = criarPrazosSessao(unimedApi);
+const acessoConfiguracoes = criarAcessoConfiguracoes(unimedApi, consultarPerfil);
 const sessao = criarSessao({
   consultarPerfil,
   carregarPrazos: prazosSessao.carregar,
@@ -96,6 +99,25 @@ app.get('/api/unimed/ambiente', async (_req, res) => {
 
 app.use('/api/auth', sessao.router);
 app.use('/api', sessao.exigirSessao);
+
+app.get('/api/unimed/parsConf', async (_req, res) => {
+  try {
+    const acesso = await acessoConfiguracoes.consultar(res.locals.usuario.codigoPessoa);
+    return res.json({ items: parametrosDeAplicacao(acesso.items), podeAcessarConfiguracoes: acesso.permitido });
+  } catch {
+    return res.status(502).json({ erro: 'Não foi possível carregar os parâmetros da aplicação.' });
+  }
+});
+
+app.get('/api/unimed/configuracoes', async (_req, res) => {
+  try {
+    const acesso = await acessoConfiguracoes.consultar(res.locals.usuario.codigoPessoa);
+    if (!acesso.permitido) return res.sendStatus(403);
+    return res.json({ items: acesso.items });
+  } catch {
+    return res.status(502).json({ erro: 'Não foi possível carregar as configurações.' });
+  }
+});
 
 app.all('/api/unimed/atividades', async (req, res) => {
   const { method, body } = req;
@@ -235,6 +257,7 @@ app.use('/api/unimed', async (req, res) => {
     return res.sendStatus(404);
   }
   const atualizarParametro = req.method === 'PUT' && /^parsConf\/\d+$/.test(targetPath);
+  if (!atualizarParametro && /^(?:parsConf|configuracoes)(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
   const salvarPedido = req.method === 'POST' && ['EsPePedidosIns', 'EsPeItensIns', 'EsPeObservacoes', 'EsPeEnderecos', 'EsPePedidos/integracao'].includes(targetPath);
   const excluirPedido = req.method === 'DELETE' && /^EsPePedidos\/\d+$/.test(targetPath);
   if (req.method !== 'GET' && !atualizarParametro && !salvarPedido && !excluirPedido) {
@@ -249,17 +272,24 @@ app.use('/api/unimed', async (req, res) => {
   }
 
   try {
-    const idParametro = atualizarParametro ? Number(targetPath.split('/')[1]) : null;
-    if (idParametro === 50 || idParametro === 51) {
-      const perfil = await consultarPerfil(res.locals.usuario.codigoPessoa);
-      if (Number(perfil?.cod_perfil) !== 9000) return res.sendStatus(403);
-      const resposta = await prazosSessao.atualizar(idParametro, req.body.parametro);
+    if (atualizarParametro) {
+      const id = Number(targetPath.split('/')[1]);
+      if (!Number.isSafeInteger(id) || id <= 0) return res.sendStatus(400);
+      const acesso = await acessoConfiguracoes.consultar(res.locals.usuario.codigoPessoa);
+      if (!acesso.permitido) return res.sendStatus(403);
+      let parametro = req.body.parametro;
+      if (id === ID_PERFIS_CONFIGURACOES) {
+        const perfis = interpretarPerfis(parametro);
+        if (!perfis) return res.status(400).json({ erro: 'Informe códigos de perfil separados por vírgula.' });
+        parametro = [...perfis].join(',');
+      }
+      const resposta = [50, 51].includes(id)
+        ? await prazosSessao.atualizar(id, parametro)
+        : await unimedApi.put(`parsConf/${id}`, { parametro });
       if (!resposta) return res.status(400).json({ erro: 'Informe minutos inteiros e um limite absoluto maior ou igual à inatividade.' });
       return res.status(resposta.status).json(resposta.data);
     }
-    const response = atualizarParametro
-      ? await unimedApi.put(targetPath, { parametro: req.body.parametro })
-      : excluirPedido ? await unimedApi.delete(targetPath, { data: {} })
+    const response = excluirPedido ? await unimedApi.delete(targetPath, { data: {} })
       : salvarPedido ? await unimedApi.post(targetPath, req.body)
       : /^\/?(?:demandaContratos|notasSaida)\/*$/i.test(targetPath)
         ? await consultarUnimed(targetPath, req.query, res.locals.usuario.codigoPessoa)

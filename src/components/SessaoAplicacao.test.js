@@ -66,7 +66,7 @@ test('mantém o formulário em Entrando até confirmar a sessão e abrir o menu'
 });
 
 test('responde a uma sessão ausente com a tela de login e mantém a área interna desmontada', async () => {
-    consultarSessao.mockRejectedValue({ response: { status: 401 } });
+    consultarSessao.mockResolvedValue(null);
     await abrirAplicacao();
 
     expect(container.querySelector('[data-testid="conteudo"]')).toBeNull();

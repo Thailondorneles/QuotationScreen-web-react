@@ -1,8 +1,18 @@
-import { useEffect, useState } from 'react';
-import { getParametros, atualizarParametro } from '../services/parametros';
+import { useContext, useEffect, useState } from 'react';
+import { SessaoContext } from '../config/SessaoContext';
+import { getConfiguracoes, atualizarParametro } from '../services/parametros';
 import '../style/configuracoes.css';
 
 export function Configuracoes() {
+    const sessao = useContext(SessaoContext);
+    if (sessao?.podeAcessarConfiguracoes) return <EditorConfiguracoes />;
+    return <main className="configuracoes-pagina">
+        <h1>Configurações da aplicação</h1>
+        <p role="alert">Seu perfil não tem acesso às configurações.</p>
+    </main>;
+}
+
+function EditorConfiguracoes() {
     const [configuracoes, setConfiguracoes] = useState([]);
     const [carregando, setCarregando] = useState(true);
     const [erro, setErro] = useState('');
@@ -30,7 +40,10 @@ export function Configuracoes() {
             setMensagem('Informe prazos em minutos inteiros. O limite absoluto deve ser maior ou igual à inatividade.');
             return;
         }
-        const ordem = [...alteradas];
+        // Salva a lista de acesso por último, pois ela pode revogar a permissão atual.
+        const listaAcesso = alteradas.find(config => Number(config.seq_conf) === 100);
+        const ordem = alteradas.filter(config => config !== listaAcesso);
+        if (listaAcesso) ordem.push(listaAcesso);
         const limite = ordem.find(config => Number(config.seq_conf) === 51);
         if (limite && prazo(50) > Number(originais[51])) {
             ordem.splice(ordem.indexOf(limite), 1);
@@ -63,7 +76,7 @@ export function Configuracoes() {
         let ativo = true;
         setCarregando(true);
         setErro('');
-        getParametros()
+        getConfiguracoes()
             .then(response => {
                 if (!Array.isArray(response.data?.items)) throw new Error('Resposta inválida');
                 if (ativo) {
@@ -71,8 +84,9 @@ export function Configuracoes() {
                     setOriginais(Object.fromEntries(response.data.items.map(config => [config.seq_conf, String(config.parametro ?? '')])));
                 }
             })
-            .catch(() => {
-                if (ativo) setErro('Não foi possível carregar as configurações. Tente novamente.');
+            .catch(falha => {
+                if (ativo) setErro(falha.response?.status === 403 ? 'Seu perfil não tem acesso às configurações.' :
+                    'Não foi possível carregar as configurações. Tente novamente.');
             })
             .finally(() => { if (ativo) setCarregando(false); });
         return () => { ativo = false; };
@@ -101,7 +115,8 @@ export function Configuracoes() {
                                 <td>
                                     <div className={config.des_conf.endsWith('_COR_PRINCIPAL') ? 'configuracoes-cor' : undefined}>
                                         {config.des_conf.endsWith('_COR_PRINCIPAL') && <input type="color" className="configuracoes-seletor-cor" aria-label={`Escolher cor de ${config.des_conf}`} disabled={salvando} value={/^#[0-9a-f]{6}$/i.test(config.parametro) ? config.parametro : '#00844a'} onChange={event => editar(config.seq_conf, event.target.value.toUpperCase())} />}
-                                        <input className="configuracoes-valor" aria-label={`Valor de ${config.des_conf}`} disabled={salvando}
+                                        <input className="configuracoes-valor" aria-label={`Valor de ${config.des_conf}`}
+                                          disabled={salvando}
                                           type={[50, 51].includes(Number(config.seq_conf)) ? 'number' : 'text'}
                                           min={1} max={525600} step={1}
                                           required={config.des_conf.endsWith('_COR_PRINCIPAL') || [50, 51].includes(Number(config.seq_conf))}

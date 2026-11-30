@@ -3,6 +3,16 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Routes, Route, Outlet, useLocation } from 'react-router-dom';
 import { Header } from './Header';
 import { MenuPrincipal } from '../views/MenuPrincipal';
+import { Configuracoes } from '../views/Configuracoes';
+import { SessaoContext } from '../config/SessaoContext';
+
+jest.mock('../services/parametros', () => ({
+    getConfiguracoes: async () => ({ data: { items: [
+        { seq_conf: 50, des_conf: 'SESSAO_INATIVIDADE_MINUTOS', parametro: '30' },
+        { seq_conf: 51, des_conf: 'SESSAO_LIMITE_ABSOLUTO_MINUTOS', parametro: '480' },
+        { seq_conf: 100, des_conf: 'PERFIS_ACESSO_CONFIGURACOES', parametro: '545' }
+    ] } })
+}));
 
 jest.mock('react-router-dom', () => {
     global.TextEncoder = require('util').TextEncoder;
@@ -38,6 +48,26 @@ test.each(['logo', 'menu lateral'])('volta de Pedidos ao menu principal pelo %s 
     } finally {
         await act(async () => root.unmount());
         container.remove();
+        delete global.IS_REACT_ACT_ENVIRONMENT;
+    }
+});
+
+test.each([false, true])('menu e rota de configurações seguem a permissão do backend (%s)', async podeAcessarConfiguracoes => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const sessao = { podeAcessarConfiguracoes, usuario: { codigoPessoa: 123, codigoPerfil: 545 }, expiraEm: Date.now() + 60000 };
+    try {
+        await act(async () => root.render(<MemoryRouter initialEntries={['/conf']}>
+            <SessaoContext.Provider value={sessao}><Header /><Configuracoes /></SessaoContext.Provider>
+        </MemoryRouter>));
+        await act(async () => container.querySelector('[aria-label="Abrir menu"]').click());
+        expect(Boolean(container.querySelector('a[href="/conf"]'))).toBe(podeAcessarConfiguracoes);
+        expect(Boolean(container.querySelector('.configuracoes-tabela'))).toBe(podeAcessarConfiguracoes);
+        expect(container.querySelectorAll('input.configuracoes-valor:not(:disabled)')).toHaveLength(podeAcessarConfiguracoes ? 3 : 0);
+        if (!podeAcessarConfiguracoes) expect(container.querySelector('[role="alert"]').textContent).toContain('Seu perfil não tem acesso');
+    } finally {
+        await act(async () => root.unmount());
         delete global.IS_REACT_ACT_ENVIRONMENT;
     }
 });

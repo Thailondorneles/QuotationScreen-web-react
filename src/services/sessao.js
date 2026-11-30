@@ -4,7 +4,8 @@ const apiSessao = axios.create({ baseURL: '/api/auth/', timeout: 10000 });
 export const CANAL_SESSAO = 'quotation-screen:sessao';
 
 export async function consultarSessao(signal) {
-    const { data } = await apiSessao.get('sessao', { signal });
+    const { data, status } = await apiSessao.get('sessao', { signal });
+    if (status === 204) return null;
     const codigo = data?.usuario?.codigoPessoa;
     if (!Number.isSafeInteger(codigo) || codigo <= 0 ||
         !Number.isSafeInteger(data?.validadeMs) || data.validadeMs <= 0) {

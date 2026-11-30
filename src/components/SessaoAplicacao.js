@@ -11,6 +11,7 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
     useEffect(() => {
         const canal = typeof BroadcastChannel === 'function' ? new BroadcastChannel(CANAL_SESSAO) : null;
         let codigoPessoa;
+        let podeAcessarConfiguracoes = false;
         let consulta;
         let temporizador;
         let recarregando = false;
@@ -22,6 +23,13 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
             window.location.reload();
         }
 
+        function semSessao(aposLogin) {
+            clearTimeout(temporizador);
+            if (codigoPessoa) recarregar();
+            else if (aposLogin) setEstado({ erro: 'O navegador não confirmou a sessão. Tente verificar novamente.' });
+            else setEstado({});
+        }
+
         async function verificar(aposLogin = false) {
             if (recarregando || (consulta && aposLogin !== true)) return;
             if (aposLogin === true) canal?.postMessage('sessao-alterada');
@@ -31,13 +39,17 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
             try {
                 const sessao = await consultarSessao(controller.signal);
                 if (controller.signal.aborted || recarregando) return;
+                if (!sessao) {
+                    semSessao(aposLogin === true);
+                    return;
+                }
                 if (codigoPessoa && codigoPessoa !== sessao.usuario.codigoPessoa) {
                     recarregar();
                     return;
                 }
                 const expiraEm = Date.now() + sessao.validadeMs;
                 if (!codigoPessoa && prepararAplicacao) {
-                    await prepararAplicacao();
+                    podeAcessarConfiguracoes = await prepararAplicacao() === true;
                     if (controller.signal.aborted || recarregando) return;
                 }
                 if (aposLogin === true && abrirMenuPrincipal) {
@@ -45,17 +57,15 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
                     if (controller.signal.aborted || recarregando) return;
                 }
                 codigoPessoa = sessao.usuario.codigoPessoa;
-                setEstado({ sessao: { usuario: sessao.usuario, expiraEm } });
+                setEstado({ sessao: { usuario: sessao.usuario, expiraEm, podeAcessarConfiguracoes } });
                 clearTimeout(temporizador);
                 temporizador = setTimeout(verificar, Math.min(Math.max(0, expiraEm - Date.now()), 2147483647));
             } catch (error) {
                 if (controller.signal.aborted || recarregando) return;
-                clearTimeout(temporizador);
                 if (error.response?.status === 401) {
-                    if (codigoPessoa) recarregar();
-                    else if (aposLogin === true) setEstado({ erro: 'O navegador não confirmou a sessão. Tente verificar novamente.' });
-                    else setEstado({});
+                    semSessao(aposLogin === true);
                 } else {
+                    clearTimeout(temporizador);
                     setEstado({ erro: 'Não foi possível confirmar a sessão. Tente verificar novamente.' });
                 }
             } finally {

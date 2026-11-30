@@ -77,7 +77,8 @@ export function Header() {
         <div className="menu-lateral-topo"><strong>Menu</strong><button type="button" aria-label="Fechar menu" onClick={() => { setAberto(false); botaoRef.current?.focus(); }}><FaTimes /></button></div>
         <nav aria-label="Acesso rápido">
           <NavLink to={{ pathname: '/', search: location.search }} end onClick={() => setAberto(false)}><FaHome />Menu principal</NavLink>
-          {atalhosMenu.map(({ caminho, titulo, Icone }) => <NavLink key={caminho} to={{ pathname: caminho, search: location.search }} end onClick={() => setAberto(false)}><Icone />{titulo}</NavLink>)}
+          {atalhosMenu.filter(atalho => !atalho.exigeConfiguracoes || sessao?.podeAcessarConfiguracoes)
+            .map(({ caminho, titulo, Icone }) => <NavLink key={caminho} to={{ pathname: caminho, search: location.search }} end onClick={() => setAberto(false)}><Icone />{titulo}</NavLink>)}
           <a href="http://nl.unimedcentralrs.com.br:8585/NLWeb/invoker" target="_blank" rel="noopener noreferrer">
             <span className="menu-icone-nl" aria-hidden="true" />Retornar ao NL
           </a>

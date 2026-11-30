@@ -1,6 +1,8 @@
 # Parâmetros da aplicação
 
-Antes do login, `GET /api/unimed/ambiente` retorna apenas a cor do ambiente. Depois de confirmar a sessão, o React consulta `GET /api/unimed/parsConf` e prepara o menu enquanto o formulário ainda mostra “Entrando…”. A listagem autenticada inclui `seq_conf`, `des_conf`, `parametro` e, quando cadastrada, `txt_observacao`.
+Antes do login, `GET /api/unimed/ambiente` retorna apenas a cor do ambiente. Depois de confirmar a sessão, o React consulta `GET /api/unimed/parsConf` para carregar os parâmetros usados pela aplicação e a permissão do menu. A listagem administrativa, incluindo as observações, é servida por `GET /api/unimed/configuracoes` aos perfis autorizados.
+
+Cadastre `PERFIS_ACESSO_CONFIGURACOES` na sequência 100 da `ES_PARS_CONF`. O valor inicial é `9000`. Use uma lista separada por vírgula para liberar outros perfis, por exemplo `9000,545`. O Express consulta o perfil atual e a lista antes de exibir a listagem administrativa ou gravar qualquer parâmetro. Os perfis da lista podem editar todos os parâmetros, inclusive a própria lista e os prazos de sessão. Se o parâmetro 100 estiver ausente ou inválido, o acesso fica bloqueado até a correção no banco. [SQL de cadastro](sql/es_pars_conf_perfis_configuracoes.sql)
 
 Os parâmetros ficam em memória durante a sessão da página. Navegar, emitir documentos, abrir LOVs ou voltar à janela não os recarrega. Atualizar a página inicia uma nova consulta. Não é necessário reconstruir a aplicação para mudar valores na tabela.
 
@@ -15,7 +17,7 @@ O serviço tem timeout de 10 segundos. Em falha usa os padrões de `src/config/p
 - Sobras: `SOBRA_MINIMA_MMT_ITEM`, `SOBRA_MINIMA_AC_ITEM`, `SOBRA_MINIMA_TOTAL_AC`, `SOBRA_MINIMA_TOTAL_GERAL`, `SOBRA_CLASSES_MMT`, `SOBRA_CLASSES_AC`.
 - Histórico: `CLIENTE_COMPRA_RECENTE_DIAS`, `HISTORICO_COMPRAS_POR_ITEM`.
 - Interface com `AMBIENTE_COR_PRINCIPAL`. Login e cabeçalho usam o logo da Unimed incluído no projeto. A sequência 40 (`AMBIENTE_LOGO`) ficou sem efeito nesta aplicação.
-- Sessão com `SESSAO_INATIVIDADE_MINUTOS` (50, padrão 30) e `SESSAO_LIMITE_ABSOLUTO_MINUTOS` (51, padrão 480). Os valores são inteiros positivos, e o limite absoluto deve ser igual ou superior à inatividade. O perfil 9000 é exigido para salvar esses campos. [SQL de cadastro](sql/es_pars_conf_prazos_sessao.sql)
+- Sessão com `SESSAO_INATIVIDADE_MINUTOS` (50, padrão 30) e `SESSAO_LIMITE_ABSOLUTO_MINUTOS` (51, padrão 480). Os valores são inteiros positivos, e o limite absoluto deve ser igual ou superior à inatividade. [SQL de cadastro](sql/es_pars_conf_prazos_sessao.sql)
 
 Percentuais aceitam 0 a 100. Dias são inteiros de 0 a 36500. Histórico aceita 1 a 100 compras por item. Classes são listas separadas por vírgula; grupos sobrepostos voltam aos padrões. O total AC é identificado pelas classes dos itens, não pela igualdade entre percentuais.
 

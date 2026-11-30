@@ -1,5 +1,28 @@
 # Demanda contratos
 
+## Modelo proposto para Meu painel
+
+O [DDL do Meu painel](sql/es_demanda_meu_painel.sql) cria uma única tabela, `ES_DEM_ATIVIDADE`. Ela guarda atividades e mudanças de andamento por cliente e representante. A carteira atual continua vindo do NL. O representante gravado na atividade identifica quem a registrou e preserva o histórico se a carteira mudar. Os handlers precisam validar a carteira atual e obter o representante pela sessão.
+
+Visita e videoconferência têm códigos distintos, embora ambas apareçam com prefixo 1 na referência visual. Treinamento tem duração em minutos. A unidade fica opcional até definir como será escolhida no formulário. O campo `marcas_json` recebe um array de nomes, por exemplo `["Marca A", "Marca B"]`. O handler deve aceitar apenas arrays de textos válidos e pode usar `JSON_TABLE` para filtrar por marca.
+
+Cada atividade é identificada por `seq_atividade`. Para uma negociação, `sta_andamento` armazena o status atual. O POST usa `EM_ANDAMENTO` quando o status é omitido.
+
+Proposta de API para o Express, com operações internas equivalentes no ORDS:
+
+| Operação | Rota sugerida |
+| --- | --- |
+| Listar as anotações de um cliente | GET `/api/demandas/clientes/:codigo/atividades` |
+| Registrar uma atividade ou abrir uma negociação | POST `/api/demandas/clientes/:codigo/atividades` |
+| Registrar uma mudança de andamento | POST `/api/demandas/negociacoes/:id/andamentos` |
+| Consultar indicadores e linhas do painel | GET `/api/demandas/meu-painel` com período e unidade |
+
+O **Meu Painel** consulta e grava atividades via `/api/unimed/atividades`. O Express valida o cliente na carteira e obtém o representante pela sessão. Na chamada ao ORDS, envia `cod_cliente` e `cod_rep_externo` no JSON do POST e do PUT e usa esses campos como filtros no GET. O POST devolve o `seq_atividade` gerado. O PUT recebe esse ID no JSON e preserva o tipo e o andamento da atividade. Após validar a atividade no escopo da sessão, o Express envia somente `seq_atividade` na query string do DELETE ao ORDS. [Sources do POST, PUT e DELETE](sql/es_dem_atividade_handlers.sql)
+
+Os indicadores, os gráficos e o Excel refletem os registros do banco e os filtros de período e unidade. Visitas e videoconferências são contadas separadamente, uma de cada tipo por cliente e dia. O tempo de treinamento é registrado em minutos e exibido em horas.
+
+O formulário reproduz também o campo Andamento de **Proposta** do HTML de referência. Se esse campo for persistido na API, a regra de andamento do DDL precisará aceitar propostas e a opção `APRESENTADO`.
+
 Primeira etapa: `/demanda-contratos`, disponível no menu lateral, em **Clientes → Informações de Clientes**.
 
 Reutiliza a interface de `LovClientes` com um carregador exclusivo da carteira. O Express deriva `cod_rep_externo` da sessão e verifica o vínculo do cliente também nas consultas por código. A lupa de Pedidos usa o serviço original. A tela de Demandas consulta dados do NL e permite exportações locais.

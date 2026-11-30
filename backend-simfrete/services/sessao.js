@@ -107,7 +107,7 @@ function criarSessao({ baseURL, appOrigin, authorization, carregarPrazos, consul
     return consulta;
   }
 
-  async function validar(req, res, atividade, compartilhar) {
+  async function validar(req, res, atividade, compartilhar, consultaOpcional = false) {
     res.set('Cache-Control', 'no-store');
     const token = tokenDaRequisicao(req);
     try {
@@ -117,10 +117,14 @@ function criarSessao({ baseURL, appOrigin, authorization, carregarPrazos, consul
           ? consultarLeitura(tokenHash, atividade) : consultarNoOrds(tokenHash, atividade));
         if (sessao) return sessao;
       }
-      res.status(401).json({ codigo: 'SESSAO_INVALIDA' });
     } catch (erro) {
-      responderFalha(res, erro);
+      if (erro.response?.status !== 401 || erro.response.data?.codigo !== 'SESSAO_INVALIDA') {
+        responderFalha(res, erro);
+        return null;
+      }
     }
+    if (consultaOpcional) res.status(204).end();
+    else res.status(401).json({ codigo: 'SESSAO_INVALIDA' });
     return null;
   }
 
@@ -206,7 +210,7 @@ function criarSessao({ baseURL, appOrigin, authorization, carregarPrazos, consul
   });
 
   router.get('/sessao', async (req, res) => {
-    const sessao = await validar(req, res, false, true);
+    const sessao = await validar(req, res, false, true, true);
     if (!sessao) return;
     const { usuario } = sessao;
     if (consultarPerfil) {

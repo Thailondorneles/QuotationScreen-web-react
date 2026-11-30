@@ -1,5 +1,6 @@
 function criarConsultaCarteira(api) {
   const verificacoes = new Map();
+  const paginasEmAndamento = new Map();
 
   async function consultarEscopo(recurso, params, representante) {
     const resposta = await api.get(recurso, { params: { ...params, cod_rep_externo: representante } });
@@ -9,6 +10,15 @@ function criarConsultaCarteira(api) {
       throw new Error('Resposta do ORDS fora do escopo do representante.');
     }
     return resposta;
+  }
+
+  function consultarPaginaClientes(params, representante) {
+    const chave = JSON.stringify([representante, params.offset ?? 0, params.limit]);
+    if (paginasEmAndamento.has(chave)) return paginasEmAndamento.get(chave);
+    const consulta = consultarEscopo('clientes', params, representante)
+      .finally(() => paginasEmAndamento.delete(chave));
+    paginasEmAndamento.set(chave, consulta);
+    return consulta;
   }
 
   function pertenceACarteira(cliente, representante) {
@@ -29,7 +39,7 @@ function criarConsultaCarteira(api) {
     return consulta;
   }
 
-  return async function consultar(recurso, query, representante, somenteCarteira = false) {
+  async function consultar(recurso, query, representante, somenteCarteira = false) {
     const nome = recurso.replace(/\/{2,}/g, '/').replace(/\/$/, '').toLowerCase();
     const listagem = nome === 'clientes' || nome === 'demandacontratos';
     const detalhe = /^(clientes|clientedetalhado|representantescliente)\/([^/]+)$/.exec(nome);
@@ -43,6 +53,7 @@ function criarConsultaCarteira(api) {
           (typeof cod_cliente !== 'string' || !/^[0-9]+$/.test(cod_cliente) ||
           !await pertenceACarteira(cod_cliente, representante))) return null;
       const params = nome === 'clientes' ? { offset, limit } : { offset, limit, situacao, cod_cliente };
+      if (nome === 'clientes') return consultarPaginaClientes(params, representante);
       return consultarEscopo(recurso, params, representante);
     }
 
@@ -52,7 +63,21 @@ function criarConsultaCarteira(api) {
     const { offset, limit, data_inicio, data_fim } = query;
     const params = vendas ? { cod_cliente: cliente, data_inicio, data_fim, offset, limit } : { offset, limit };
     return api.get(recurso, { params });
+  }
+
+  consultar.pertenceACarteira = pertenceACarteira;
+  consultar.listarCodigosCarteira = async representante => {
+    const clientes = new Set();
+    let offset = 0;
+    while (true) {
+      const { data } = await consultarPaginaClientes({ offset: String(offset), limit: '500' }, representante);
+      for (const item of data.items) clientes.add(String(item.cod_pessoa));
+      if (data.hasMore !== true) return clientes;
+      if (!data.items.length) throw new Error('Paginacao invalida da carteira.');
+      offset += data.items.length;
+    }
   };
+  return consultar;
 }
 
 module.exports = { criarConsultaCarteira };

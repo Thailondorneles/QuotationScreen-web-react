@@ -8,6 +8,8 @@ const { mensagemErroUnimed } = require('./services/erroUnimed');
 const { criarSessao } = require('./services/sessao');
 const { criarPrazosSessao } = require('./services/prazosSessao');
 const { criarConsultaCarteira } = require('./services/carteira');
+const { criarAcessoConfiguracoes, interpretarPerfis, parametrosDeAplicacao, ID_PERFIS_CONFIGURACOES } =
+  require('./services/acessoConfiguracoes');
 
 dotenv.config({ quiet: true });
 
@@ -16,7 +18,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 process.on('uncaughtException', (err) => {
-
+  console.error('[backend] Falha fatal:', err.code || err.message);
   process.exit(1);
 });
 
@@ -24,8 +26,8 @@ const app = express();
 const port = process.env.PORT || 3001;
 const host = process.env.HOST || '0.0.0.0';
 const simFreteUrl = 'https://centralunimed.simfrete.com/CotacaoService/consultar';
-const unimedApiBaseUrl = process.env.UNIMED_API_BASE_URL;
-const erpPedidosUrl = process.env.ERP_PEDIDOS_URL;
+const unimedApiBaseUrl = process.env.UNIMED_API_BASE_URL?.trim();
+const erpPedidosUrl = process.env.ERP_PEDIDOS_URL?.trim();
 
 if (!process.env.SIMFRETE_USER || !process.env.SIMFRETE_PASS) {
   throw new Error('SIMFRETE_USER e SIMFRETE_PASS devem estar configurados.');
@@ -69,11 +71,12 @@ async function consultarPerfil(codigoPessoa) {
 }
 
 const prazosSessao = criarPrazosSessao(unimedApi);
+const acessoConfiguracoes = criarAcessoConfiguracoes(unimedApi, consultarPerfil);
 const sessao = criarSessao({
   consultarPerfil,
   carregarPrazos: prazosSessao.carregar,
-  baseURL: process.env.AUTH_ORDS_BASE_URL || unimedApiBaseUrl,
-  appOrigin: process.env.AUTH_APP_ORIGIN || 'http://localhost:3000',
+  baseURL: process.env.AUTH_ORDS_BASE_URL?.trim() || unimedApiBaseUrl,
+  appOrigin: process.env.AUTH_APP_ORIGIN?.trim() || 'http://localhost:3000',
   authorization: process.env.AUTH_ORDS_AUTHORIZATION,
 });
 
@@ -97,6 +100,140 @@ app.get('/api/unimed/ambiente', async (_req, res) => {
 app.use('/api/auth', sessao.router);
 app.use('/api', sessao.exigirSessao);
 
+app.get('/api/unimed/parsConf', async (_req, res) => {
+  try {
+    const acesso = await acessoConfiguracoes.consultar(res.locals.usuario.codigoPessoa);
+    return res.json({ items: parametrosDeAplicacao(acesso.items), podeAcessarConfiguracoes: acesso.permitido });
+  } catch {
+    return res.status(502).json({ erro: 'Não foi possível carregar os parâmetros da aplicação.' });
+  }
+});
+
+app.get('/api/unimed/configuracoes', async (_req, res) => {
+  try {
+    const acesso = await acessoConfiguracoes.consultar(res.locals.usuario.codigoPessoa);
+    if (!acesso.permitido) return res.sendStatus(403);
+    return res.json({ items: acesso.items });
+  } catch {
+    return res.status(502).json({ erro: 'Não foi possível carregar as configurações.' });
+  }
+});
+
+app.all('/api/unimed/atividades', async (req, res) => {
+  const { method, body } = req;
+  if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) return res.sendStatus(405);
+  const cliente = req.query.cod_cliente;
+  const listarCarteira = method === 'GET' && cliente === undefined;
+  const representante = res.locals.usuario.codigoPessoa;
+  const id = method === 'PUT' ? body?.seq_atividade : req.query.seq_atividade;
+  const offset = req.query.offset;
+  const inteiroPositivo = valor => ['number', 'string'].includes(typeof valor) &&
+    /^[1-9]\d*$/.test(String(valor)) && Number.isSafeInteger(Number(valor));
+  if ((!listarCarteira && !inteiroPositivo(cliente)) || (['PUT', 'DELETE'].includes(method) && !inteiroPositivo(id)) ||
+      (method === 'GET' && ((id !== undefined && !inteiroPositivo(id)) ||
+        (offset !== undefined && offset !== '0' && !inteiroPositivo(offset))))) {
+    return res.status(400).json({ erro: 'Informe um cliente e, quando aplicável, uma atividade válida.' });
+  }
+
+  let etapaExclusao = 'validar_carteira';
+  try {
+    if (!listarCarteira && !await consultarUnimed.pertenceACarteira(cliente, representante)) {
+      if (method === 'DELETE') return res.status(404).json({ erro: 'Cliente fora da carteira da sessão.' });
+      return res.sendStatus(404);
+    }
+    const escopo = { cod_cliente: listarCarteira ? undefined : Number(cliente), cod_rep_externo: representante };
+    const url = 'atividades';
+    const params = method === 'GET' ? { ...escopo } : undefined;
+    let data;
+    if (method === 'GET') {
+      params.offset = offset;
+      params.limit = req.query.limit;
+    }
+    if (method === 'GET' && id !== undefined) params.seq_atividade = id;
+    if (method === 'DELETE') {
+      etapaExclusao = 'localizar_atividade';
+      let offsetAtividades = 0;
+      while (true) {
+        const { data: pagina } = await unimedApi.get(url, {
+          params: { ...escopo, offset: offsetAtividades || undefined }
+        });
+        if (!Array.isArray(pagina?.items)) throw new Error('Resposta inválida na consulta de atividades.');
+        if (pagina.items.some(item => String(item?.seq_atividade) === id &&
+            String(item.cod_cliente) === cliente && String(item.cod_rep_externo) === String(representante))) break;
+        if (pagina.hasMore !== true) {
+          return res.status(404).json({ erro: `Atividade ${id} não localizada para o cliente e representante da sessão.` });
+        }
+        if (!pagina.items.length) throw new Error('Paginação inválida na consulta de atividades.');
+        offsetAtividades += pagina.items.length;
+      }
+
+      etapaExclusao = 'delete_ords';
+      const resposta = await unimedApi.delete(url, {
+        params: { seq_atividade: id },
+        headers: { 'Content-Type': null }
+      });
+      return res.status(resposta.status).end();
+    }
+    if (method === 'POST' || method === 'PUT') {
+      const { dta_atividade, cod_unidade, txt_anotacao, marcas_json, duracao_minutos } = body || {};
+      data = { ...escopo, dta_atividade, cod_unidade, txt_anotacao, marcas_json, duracao_minutos };
+      if (method === 'POST') {
+        data.tip_atividade = body?.tip_atividade;
+        data.sta_andamento = body?.sta_andamento;
+      } else {
+        data.seq_atividade = Number(id);
+      }
+    }
+    const [resposta, clientes] = await Promise.all([
+      unimedApi.request({ url, method, params, data }),
+      listarCarteira ? consultarUnimed.listarCodigosCarteira(representante) : null
+    ]);
+    if (method === 'GET') {
+      const pagina = resposta.data;
+      if (pagina == null || (typeof pagina === 'string' && !pagina.trim())) {
+        return res.json({ items: [], hasMore: false });
+      }
+      if (!Array.isArray(pagina.items) || (pagina.hasMore === true && !pagina.items.length)) {
+        throw new Error('Resposta inválida na consulta de atividades.');
+      }
+      const items = pagina.items.filter(item =>
+        String(item?.cod_rep_externo) === String(representante) &&
+        (cliente === undefined || String(item.cod_cliente) === cliente));
+      if (!listarCarteira && items.length !== pagina.items.length) {
+        throw new Error('Resposta de atividades fora do escopo autorizado.');
+      }
+      return res.json({
+        ...(listarCarteira ? {} : pagina),
+        items: clientes ? items.filter(item => clientes.has(String(item.cod_cliente))) : items,
+        hasMore: pagina.hasMore === true,
+        proximoOffset: Number(offset || 0) + pagina.items.length
+      });
+    }
+    return res.status(resposta.status).json(resposta.data);
+  } catch (erro) {
+    const status = erro.response?.status;
+    const respostaOrds = erro.response?.data;
+    const codigo = typeof respostaOrds?.codigo === 'string' && /^[A-Z_]+$/.test(respostaOrds.codigo)
+      ? respostaOrds.codigo : undefined;
+    const oracle = typeof respostaOrds === 'string'
+      ? respostaOrds.match(/\b(?:ORA|PLS)-\d{5}\b/)?.[0]
+      : Number.isInteger(respostaOrds?.oracle) ? respostaOrds.oracle : undefined;
+    console.warn('[atividades]', { method, statusOrds: status, codigo, oracle });
+    if (method === 'DELETE') {
+      console.warn('[atividades:delete]', { seqAtividade: id, etapa: etapaExclusao, statusOrds: status, oracle });
+      const mensagens = {
+        validar_carteira: 'Não foi possível validar a carteira antes da exclusão.',
+        localizar_atividade: `Não foi possível consultar a atividade ${id} antes da exclusão.`,
+        delete_ords: `O ORDS não confirmou a exclusão da atividade ${id}${status ? ` (HTTP ${status})` : ''}.`
+      };
+      return res.status([400, 404, 409, 422].includes(status) ? status : 502)
+        .json({ erro: mensagens[etapaExclusao] });
+    }
+    return res.status([400, 404, 409, 422].includes(status) ? status : 502)
+      .json({ erro: 'Não foi possível concluir a operação de atividades no ORDS.', codigo });
+  }
+});
+
 app.get(/^\/api\/unimed\/carteira\/(.+)$/, async (req, res) => {
   try {
     const resposta = await consultarUnimed(req.params[0], req.query, res.locals.usuario.codigoPessoa, true);
@@ -113,12 +250,14 @@ app.use('/api/unimed', async (req, res) => {
     .slice(req.baseUrl.length)
     .split('?')[0];
   const targetPath = encodedPath.replace(/^\/+/, '');
+  if (/^atividades(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
   // Mantém o proxy no módulo Unimed e reserva a autenticação às rotas internas.
   if (targetPath && (!/^(?!auth(?:\/|$))[a-z][a-z0-9]*(?:\/|$)/i.test(targetPath) ||
       /(?:^|\/)\.{1,2}(?:\/|$)|\\|%(?:2f|5c|2e|25)/i.test(targetPath))) {
     return res.sendStatus(404);
   }
   const atualizarParametro = req.method === 'PUT' && /^parsConf\/\d+$/.test(targetPath);
+  if (!atualizarParametro && /^(?:parsConf|configuracoes)(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
   const salvarPedido = req.method === 'POST' && ['EsPePedidosIns', 'EsPeItensIns', 'EsPeObservacoes', 'EsPeEnderecos', 'EsPePedidos/integracao'].includes(targetPath);
   const excluirPedido = req.method === 'DELETE' && /^EsPePedidos\/\d+$/.test(targetPath);
   if (req.method !== 'GET' && !atualizarParametro && !salvarPedido && !excluirPedido) {
@@ -133,17 +272,24 @@ app.use('/api/unimed', async (req, res) => {
   }
 
   try {
-    const idParametro = atualizarParametro ? Number(targetPath.split('/')[1]) : null;
-    if (idParametro === 50 || idParametro === 51) {
-      const perfil = await consultarPerfil(res.locals.usuario.codigoPessoa);
-      if (Number(perfil?.cod_perfil) !== 9000) return res.sendStatus(403);
-      const resposta = await prazosSessao.atualizar(idParametro, req.body.parametro);
+    if (atualizarParametro) {
+      const id = Number(targetPath.split('/')[1]);
+      if (!Number.isSafeInteger(id) || id <= 0) return res.sendStatus(400);
+      const acesso = await acessoConfiguracoes.consultar(res.locals.usuario.codigoPessoa);
+      if (!acesso.permitido) return res.sendStatus(403);
+      let parametro = req.body.parametro;
+      if (id === ID_PERFIS_CONFIGURACOES) {
+        const perfis = interpretarPerfis(parametro);
+        if (!perfis) return res.status(400).json({ erro: 'Informe códigos de perfil separados por vírgula.' });
+        parametro = [...perfis].join(',');
+      }
+      const resposta = [50, 51].includes(id)
+        ? await prazosSessao.atualizar(id, parametro)
+        : await unimedApi.put(`parsConf/${id}`, { parametro });
       if (!resposta) return res.status(400).json({ erro: 'Informe minutos inteiros e um limite absoluto maior ou igual à inatividade.' });
       return res.status(resposta.status).json(resposta.data);
     }
-    const response = atualizarParametro
-      ? await unimedApi.put(targetPath, { parametro: req.body.parametro })
-      : excluirPedido ? await unimedApi.delete(targetPath, { data: {} })
+    const response = excluirPedido ? await unimedApi.delete(targetPath, { data: {} })
       : salvarPedido ? await unimedApi.post(targetPath, req.body)
       : /^\/?(?:demandaContratos|notasSaida)\/*$/i.test(targetPath)
         ? await consultarUnimed(targetPath, req.query, res.locals.usuario.codigoPessoa)
@@ -291,6 +437,6 @@ const server = app.listen(port, host, () => {
 });
 
 server.on('error', (err) => {
-
+  console.error('[backend] Falha ao iniciar o HTTP:', err.code || err.message);
   process.exit(1);
 });

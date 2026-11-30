@@ -7,7 +7,7 @@ import { SessaoAplicacao } from './components/SessaoAplicacao';
 
 async function prepararAplicacao() {
   await carregarTemaAmbiente().catch(() => {});
-  await carregarParametrosAplicacao();
+  return carregarParametrosAplicacao();
 }
 
 function abrirMenuPrincipal() {

@@ -4,7 +4,7 @@ import '../style/navegacao.css';
 export const atalhosMenu = [
     { caminho: '/pedidos', titulo: 'Pedidos', Icone: FaClipboardList },
     { caminho: '/demanda-contratos', titulo: 'Demanda contratos', Icone: FaFileContract },
-    { caminho: '/conf', titulo: 'Configurações', Icone: FaCog }
+    { caminho: '/conf', titulo: 'Configurações', Icone: FaCog, exigeConfiguracoes: true }
 ];
 
 export function MenuPrincipal() {

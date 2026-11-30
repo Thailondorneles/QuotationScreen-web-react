@@ -31,7 +31,7 @@ test('login, verificacao em outra aba, operacao protegida e revogacao com ORDS H
   });
   ords.post('/auth/sessao/validar', (req, res) => {
     if (req.body.token_hash !== sessaoAtiva) {
-      return res.json({ codigo: 'SESSAO_INVALIDA' });
+      return res.status(401).json({ codigo: 'SESSAO_INVALIDA' });
     }
     atividades.push(req.body.registrar_atividade);
     res.json({ cod_pessoa: 123, validade_ms: 1800000 });
@@ -64,6 +64,9 @@ test('login, verificacao em outra aba, operacao protegida e revogacao com ORDS H
     body: JSON.stringify({ usuario: 'teste', senha: 'senha-ficticia' }),
   };
 
+  const semSessao = await fetch(origemApi + '/api/auth/sessao');
+  assert.equal(semSessao.status, 204);
+  assert.equal(semSessao.headers.get('cache-control'), 'no-store');
   assert.equal((await fetch(origemApi + '/api/unimed/demandaContratos')).status, 401);
   assert.equal((await fetch(origemApi + '/api/auth/login', {
     ...login, headers: { ...login.headers, Origin: 'https://outro.example' },
@@ -103,7 +106,8 @@ test('login, verificacao em outra aba, operacao protegida e revogacao com ORDS H
     method: 'POST', headers: { ...headers, Origin: appOrigin },
   });
   assert.equal(logout.status, 204);
-  assert.equal((await fetch(origemApi + '/api/auth/sessao', { headers })).status, 401);
+  assert.equal((await fetch(origemApi + '/api/auth/sessao', { headers })).status, 204);
+  assert.equal((await fetch(origemApi + '/api/unimed/demandaContratos', { headers })).status, 401);
 });
 
 test('agrupa somente leituras simultâneas da mesma sessão e verifica gravações individualmente', async contexto => {

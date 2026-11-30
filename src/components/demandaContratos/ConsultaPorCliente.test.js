@@ -32,7 +32,7 @@ const montar = async (consulta, ativa = true) => act(async () => root.render(<Co
 
 test('abre sem cliente e sem resultado, inclusive quando a aba está oculta', async () => {
     await montar(selecao(null), false);
-    expect(container.textContent).toContain('Consulta por cliente');
+    expect(container.textContent).toContain('Manutenção do Contrato');
     expect(carregarContratosCliente).not.toHaveBeenCalled();
     await montar(selecao(null));
     expect(container.querySelector('table')).toBeNull();

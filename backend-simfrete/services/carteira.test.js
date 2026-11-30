@@ -2,6 +2,22 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { criarConsultaCarteira } = require('./carteira');
 
+test('compartilha a página de clientes entre as consultas simultâneas do painel', async () => {
+  let chamadas = 0;
+  const consultar = criarConsultaCarteira({ get: async () => {
+    chamadas += 1;
+    return { data: { items: [{ cod_pessoa: 56, cod_rep_externo: '12' }] } };
+  } });
+
+  const [carteira, codigos] = await Promise.all([
+    consultar('clientes', { offset: '0', limit: '500' }, 12),
+    consultar.listarCodigosCarteira(12)
+  ]);
+  assert.equal(chamadas, 1);
+  assert.equal(carteira.data.items.length, 1);
+  assert.deepEqual(codigos, new Set(['56']));
+});
+
 test('usa somente o representante da sessão e rejeita linhas fora da carteira', async () => {
   const consultar = criarConsultaCarteira({ get: async (_rota, { params }) => {
     assert.deepEqual(params, { offset: '0', limit: undefined, situacao: '37', cod_cliente: undefined, cod_rep_externo: 12 });

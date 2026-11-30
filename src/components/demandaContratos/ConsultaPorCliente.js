@@ -85,7 +85,7 @@ export function ConsultaPorCliente({ consulta, ativa }) {
     }
     return <>
         <section className="pedido-card">
-            <h2 className="pedido-title">Consulta por cliente</h2>
+            <h2 className="pedido-title">Manutenção do Contrato</h2>
             <form onSubmit={evento => { evento.preventDefault(); consulta.consultar(); setTentativa(valor => valor + 1); }}>
                 <div className="form-grid"><label htmlFor="consulta-cliente-codigo">Cliente:</label><div className="field-group full">
                     <input id="consulta-cliente-codigo" className="input-cod" inputMode="numeric" value={consulta.codigo} onChange={evento => consulta.setCodigo(evento.target.value)} />

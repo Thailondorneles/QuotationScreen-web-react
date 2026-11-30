@@ -1,0 +1,426 @@
+.demanda-painel-aviso {
+    margin: 0;
+    padding: 9px 12px;
+    border-left: 3px solid var(--ambiente-cor, #2e7d32);
+    background: #f3f5f7;
+    color: #444;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.demanda-painel-filtros {
+    align-items: end;
+    margin: 16px 0;
+}
+
+.demanda-painel-filtros label {
+    flex: 0 1 240px;
+}
+
+.demanda-painel-exportar {
+    margin-left: auto;
+}
+
+.demanda-painel-indicadores {
+    margin: 18px 0 24px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+}
+
+.demanda-painel-indicadores > div {
+    min-width: 0;
+    padding: 14px 16px;
+    gap: 4px;
+}
+
+.demanda-painel-indicadores dt {
+    font-size: 13px;
+}
+
+.demanda-painel-indicadores dd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.demanda-painel-indicadores dd svg {
+    flex: none;
+    font-size: .8em;
+}
+
+.demanda-painel-analise {
+    margin-bottom: 24px;
+}
+
+.demanda-painel-analise > h3 {
+    margin: 0 0 12px;
+    color: #333;
+    font-size: 16px;
+}
+
+.demanda-painel-graficos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.demanda-painel-grafico {
+    min-width: 0;
+    padding: 14px 16px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+}
+
+.demanda-painel-grafico h4,
+.demanda-painel-historico-topo h3 {
+    margin: 0;
+    color: #333;
+    font-size: 15px;
+}
+
+.demanda-painel-grafico ul {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.demanda-painel-grafico li {
+    display: grid;
+    grid-template-columns: min(42%, 15rem) minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+    color: #444;
+    font-size: 13px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.demanda-painel-grafico-mensal li {
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+}
+
+.demanda-painel-barra {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 3px 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.demanda-painel-barra > span:first-child:not(.demanda-painel-trilho) {
+    flex: 0 0 4em;
+    white-space: nowrap;
+}
+
+.demanda-painel-barra strong {
+    min-width: 3rem;
+    color: #333;
+    text-align: right;
+}
+
+.demanda-painel-trilho {
+    flex: 1;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: #eef0f2;
+}
+
+.demanda-painel-trilho span {
+    display: block;
+    height: 100%;
+    background: var(--ambiente-cor, #2e7d32);
+}
+
+.demanda-painel-barra[data-serie="minutos"] .demanda-painel-trilho span {
+    background: #337e93;
+}
+
+.demanda-painel-historico-topo,
+.demanda-painel-registro-topo,
+.demanda-painel-inline,
+.demanda-painel-form-acoes,
+.demanda-painel-dialogo-topo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.demanda-painel-historico-topo,
+.demanda-painel-dialogo-topo {
+    justify-content: space-between;
+}
+
+.demanda-painel-historico-topo .demanda-orientacao {
+    margin: 0;
+}
+
+.demanda-painel-carteira {
+    border: 1px solid #ddd;
+    border-radius: 4px;
+}
+
+.demanda-painel-carteira-topo {
+    padding: 14px 16px;
+    background: #f7f8f9;
+}
+
+.demanda-painel-carteira-topo .demanda-orientacao {
+    margin-top: 5px;
+}
+
+.demanda-painel-busca {
+    flex: 0 1 280px;
+    margin: 0;
+}
+
+.demanda-painel-busca input[type="search"] {
+    background-color: #fff;
+}
+
+.demanda-painel-carteira-vazia {
+    margin: 0;
+    padding: 16px;
+    border-top: 1px solid #ddd;
+}
+
+.demanda-painel-rolagem {
+    max-height: 420px;
+    overflow: auto;
+}
+
+.demanda-painel-rolagem:focus-visible,
+.demanda-painel-cliente:focus-visible {
+    outline: 2px solid var(--ambiente-cor, #2e7d32);
+    outline-offset: -2px;
+}
+
+.demanda-painel-tabela {
+    min-width: 850px;
+    table-layout: auto;
+}
+
+.demanda-painel-tabela th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+.demanda-painel-tabela td:nth-child(2) {
+    width: 36%;
+}
+
+.demanda-painel-tabela th:nth-child(3),
+.demanda-painel-tabela td:nth-child(3) {
+    text-align: right;
+}
+
+.demanda-painel-tabela tbody tr {
+    cursor: pointer;
+}
+
+.demanda-painel-cliente {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--ambiente-cor, #2e7d32);
+    text-align: left;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.demanda-painel-cliente:hover {
+    text-decoration: underline;
+}
+
+.demanda-painel-tabela small {
+    display: block;
+    margin-top: 3px;
+    color: #666;
+}
+
+.demanda-painel-dialogo {
+    box-sizing: border-box;
+    width: min(calc(100% - 32px), 1100px);
+    max-width: none;
+    max-height: calc(100% - 32px);
+    padding: 22px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    box-shadow: 0 8px 24px #0003;
+    color: #333;
+    font: 13px Arial, sans-serif;
+}
+
+.demanda-painel-dialogo::backdrop {
+    background: #0008;
+}
+
+.demanda-painel-dialogo-topo {
+    align-items: start;
+    margin-bottom: 16px;
+}
+
+.demanda-painel-dialogo-topo .demanda-cliente-nome {
+    margin: 0;
+}
+
+.demanda-painel-form {
+    display: grid;
+    grid-template-columns: minmax(130px, .8fr) minmax(96px, .6fr) minmax(190px, 2fr) minmax(185px, 1.15fr);
+    align-items: start;
+    gap: 14px;
+    border: 1px solid #ddd;
+    border-left: 3px solid var(--ambiente-cor, #2e7d32);
+    border-radius: 4px;
+    padding: 16px;
+}
+
+.demanda-painel-form label,
+.demanda-painel-campos,
+.demanda-painel-inline label {
+    display: grid;
+    gap: 6px;
+}
+
+.demanda-painel-dialogo input,
+.demanda-painel-dialogo select,
+.demanda-painel-dialogo textarea {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 9px;
+    color: #333;
+    font: inherit;
+}
+
+.demanda-painel-marca {
+    flex-wrap: nowrap;
+    margin-top: 6px;
+}
+
+.demanda-painel-marca input {
+    flex: 1;
+    width: 100%;
+}
+
+.demanda-painel-marca button {
+    white-space: nowrap;
+}
+
+.demanda-painel-marcas {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.demanda-painel-marcas > span {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: 3px;
+    background: var(--ambiente-clara, #eef5eb);
+    color: var(--ambiente-cor, #2e7d32);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.demanda-painel-anotacao,
+.demanda-painel-form-acoes {
+    grid-column: 1 / -1;
+}
+
+.demanda-painel-anotacao textarea {
+    resize: vertical;
+}
+
+.demanda-painel-form-acoes {
+    justify-content: flex-end;
+}
+
+.demanda-painel-dialogo .demanda-painel-historico-topo {
+    margin: 18px 0 8px;
+}
+
+.demanda-painel-registro {
+    margin-top: 8px;
+    padding: 12px;
+    border: 1px solid #e3e3e3;
+    border-radius: 4px;
+}
+
+.demanda-painel-registro-topo > div {
+    margin-left: auto;
+}
+
+.demanda-painel-registro form {
+    margin-top: 10px;
+}
+
+.demanda-painel-registro form.demanda-painel-inline {
+    align-items: end;
+}
+
+.demanda-painel-texto {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.demanda-painel-registro .demanda-painel-confirmar-exclusao {
+    background: #b42318;
+    border-color: #b42318;
+    color: #fff;
+}
+
+.demanda-painel-registro .demanda-painel-confirmar-exclusao:hover:not(:disabled) {
+    background: #912018;
+    border-color: #912018;
+    color: #fff;
+}
+
+.demanda-painel-registro .demanda-painel-confirmar-exclusao:disabled {
+    opacity: .75;
+}
+
+.demanda-painel-spinner {
+    margin-right: 6px;
+    vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .demanda-painel-spinner {
+        animation: demanda-painel-girar .8s linear infinite;
+    }
+}
+
+@keyframes demanda-painel-girar {
+    to { transform: rotate(360deg); }
+}
+
+.demanda-painel-registro summary {
+    cursor: pointer;
+    color: var(--ambiente-cor, #2e7d32);
+}
+
+@media (max-width: 900px) {
+    .demanda-painel-indicadores { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .demanda-painel-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 680px) {
+    .demanda-painel-graficos { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 560px) {
+    .demanda-painel-indicadores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .demanda-painel-filtros label { flex: 1 1 140px; min-width: 0; }
+    .demanda-painel-busca { flex-basis: 100%; }
+    .demanda-painel-busca label { min-width: 0; }
+    .demanda-painel-form { grid-template-columns: minmax(0, 1fr); }
+    .demanda-painel-exportar,
+    .demanda-painel-registro-topo > div { margin-left: 0; }
+}

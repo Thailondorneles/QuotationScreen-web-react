@@ -17,11 +17,96 @@ Proposta de API para o Express, com operações internas equivalentes no ORDS:
 | Registrar uma mudança de andamento | POST `/api/demandas/negociacoes/:id/andamentos` |
 | Consultar indicadores e linhas do painel | GET `/api/demandas/meu-painel` com período e unidade |
 
-O **Meu Painel** consulta e grava atividades via `/api/unimed/atividades`. O Express valida o cliente na carteira e obtém o representante pela sessão. Na chamada ao ORDS, envia `cod_cliente` e `cod_rep_externo` no JSON do POST e do PUT e usa esses campos como filtros no GET. O POST devolve o `seq_atividade` gerado. O PUT recebe esse ID no JSON e preserva o tipo e o andamento da atividade. Após validar a atividade no escopo da sessão, o Express envia somente `seq_atividade` na query string do DELETE ao ORDS. [Sources do POST, PUT e DELETE](sql/es_dem_atividade_handlers.sql)
+O **Meu Painel** consulta e grava atividades via `/api/unimed/atividades`. O Express valida o cliente na carteira e obtém o representante pela sessão. Na chamada ao ORDS, envia `cod_cliente` e `cod_rep_externo` no JSON do POST e do PUT e usa esses campos como filtros no GET. O POST devolve o `seq_atividade` gerado. O PUT da edição da anotação recebe esse ID no JSON e preserva o tipo e o andamento. Após validar a atividade no escopo da sessão, o Express envia somente `seq_atividade` na query string do DELETE ao ORDS. [Sources do POST, PUT e DELETE](sql/es_dem_atividade_handlers.sql)
 
 Os indicadores, os gráficos e o Excel refletem os registros do banco e os filtros de período e unidade. Visitas e videoconferências são contadas separadamente, uma de cada tipo por cliente e dia. O tempo de treinamento é registrado em minutos e exibido em horas.
 
-O formulário reproduz também o campo Andamento de **Proposta** do HTML de referência. Se esse campo for persistido na API, a regra de andamento do DDL precisará aceitar propostas e a opção `APRESENTADO`.
+## Negociações em andamento
+
+O funil usa as anotações da carteira que também aparecem em **Negociações → Informações**. Os registros em aberto independem do período selecionado. Fechados, perdidos e a conversão usam a data da última mudança de andamento. Quando essa data não existe, vale a data registrada na anotação. Uma proposta antiga sem andamento é tratada como apresentada.
+
+### Integração no ORDS
+
+Execute a [migração de andamento](sql/es_dem_atividade_andamento.sql) no schema da tabela `ES_DEM_ATIVIDADE`. Revise as restrições existentes em `USER_CONSTRAINTS` para `TIP_ATIVIDADE` e `STA_ANDAMENTO`. A negociação aceita `EM_ANDAMENTO`, `FECHADO` e `PERDIDO`. A proposta aceita `APRESENTADO`, `FECHADO` e `PERDIDO`. Preserve `NULL` para os registros legados e demais tipos de atividade.
+
+- No GET existente de `atividades`, inclua `TO_CHAR(a.dta_andamento, 'YYYY-MM-DD') AS dta_andamento` na projeção, com o alias usado pelo handler.
+- No POST existente, valide e grave o andamento enviado de acordo com o tipo. Quando o campo for omitido, use `EM_ANDAMENTO` para negociação e `APRESENTADO` para proposta. A tela omite o andamento ao criar uma proposta apresentada para manter a compatibilidade com o ORDS anterior à migração. Se o registro voltar sem andamento, ele aparece como apresentado. A data do registro serve como referência inicial.
+- No PUT existente, após a leitura e validação do JSON e antes do fluxo de edição dos outros campos, encaminhe o payload de situação para o procedimento. Use o mesmo CLOB de `:body_text` que o handler lê para a edição. [Parâmetros implícitos do ORDS](https://docs.oracle.com/en/database/oracle/oracle-rest-data-services/25.4/orddg/implicit-parameters.html)
+
+Use `v_body` para o CLOB já lido pelo handler. Declare `v_json JSON_OBJECT_T`, `v_resposta JSON_OBJECT_T`, `v_dta_andamento DATE` e `v_status NUMBER` como variáveis locais. O Express obtém o código do representante pela sessão e valida o cliente na carteira.
+
+```sql
+v_json := JSON_OBJECT_T.parse(v_body);
+IF v_json.has('sta_andamento') THEN
+    es_dem_alterar_andamento(
+        v_json.get_number('seq_atividade'),
+        v_json.get_number('cod_cliente'),
+        v_json.get_number('cod_rep_externo'),
+        v_json.get_string('sta_andamento_anterior'),
+        v_json.get_string('sta_andamento'),
+        v_dta_andamento,
+        v_status
+    );
+    :status_code := v_status;
+
+    IF v_status = 200 THEN
+        v_resposta := JSON_OBJECT_T();
+        v_resposta.put('seq_atividade', v_json.get_number('seq_atividade'));
+        v_resposta.put('sta_andamento', v_json.get_string('sta_andamento'));
+        v_resposta.put('dta_andamento', TO_CHAR(v_dta_andamento, 'YYYY-MM-DD'));
+        COMMIT;
+        owa_util.mime_header('application/json', FALSE);
+        owa_util.http_header_close;
+        htp.prn(v_resposta.to_string());
+    ELSE
+        ROLLBACK;
+    END IF;
+    RETURN;
+END IF;
+```
+
+## Propostas aguardando o cliente
+
+A aba **Negociações → Aguardando cliente** consulta `GET /api/unimed/carteira/propostasAguardandoCliente`. O Express encaminha `GET propostasAguardandoCliente` no módulo Unimed do ORDS com `cod_rep_externo` da sessão. O endpoint do ORDS retorna as propostas na situação **35** da carteira desse representante.
+
+O array `items` contém uma entrada por proposta com os itens em `itens`. Se a resposta indicar `hasMore: true`, a tela usa `offset` e o `limit` informado pelo ORDS para buscar as próximas páginas antes de calcular os totais. `relatorio` é opcional e pode ser enviado na primeira página com a data real de atualização em `atualizado_em`, incluindo o fuso.
+
+```json
+{
+  "items": [
+    {
+      "cod_cliente": 1234,
+      "des_cliente": "Hospital Exemplo",
+      "cod_representante": 100,
+      "des_representante": "Nome do representante",
+      "cod_rep_externo": "42",
+      "des_consultor": "Nome do consultor",
+      "num_proposta": 5678,
+      "dta_emissao": "2026-11-20",
+      "dias_aguardando": 14,
+      "qtd_itens": 1,
+      "vlr_mensal": 75,
+      "itens": [
+        {
+          "cod_item": 901,
+          "des_item": "Gaze estéril",
+          "qtd_negociada": 20,
+          "vlr_uni_bruto": 3.75,
+          "vlr_total": 75
+        }
+      ]
+    }
+  ],
+  "hasMore": false,
+  "limit": 0,
+  "offset": 0,
+  "count": 1
+}
+```
+
+A tela usa `vlr_mensal`, `vlr_total` de cada item e `dias_aguardando` retornados pelo ORDS. Ela soma os valores das propostas visíveis com a precisão da resposta e exibe o total em reais. O prazo recebe destaque acima de 15 dias. O filtro de unidade fica disponível quando houver `cod_unidade` nas propostas. Com `items: []` e `hasMore: false`, a tela exibe o resultado vazio da consulta.
+
+## Consulta de clientes
 
 Primeira etapa: `/demanda-contratos`, disponível no menu lateral, em **Clientes → Informações de Clientes**.
 

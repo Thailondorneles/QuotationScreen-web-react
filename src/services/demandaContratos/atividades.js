@@ -34,7 +34,7 @@ async function listarAtividades() {
             texto: item.txt_anotacao ?? '',
             marcas: Array.isArray(marcas) ? marcas.filter(marca => typeof marca === 'string') : [],
             minutos: Number(item.duracao_minutos ?? 0),
-            transicoes: item.sta_andamento ? [{ status: item.sta_andamento, data }] : []
+            transicoes: item.sta_andamento ? [{ status: item.sta_andamento, data: item.dta_andamento?.slice(0, 10) }] : []
         };
     });
 }
@@ -54,11 +54,13 @@ export async function salvarAtividade(codigoCliente, atividade, id) {
         if (Number(data?.seq_atividade) !== id) throw new Error('O ORDS não confirmou a edição da atividade selecionada.');
         return id;
     }
-    const { data } = await unimedApi.post('atividades', {
-        ...dados,
-        tip_atividade: atividade.tipo,
-        sta_andamento: atividade.transicoes[0]?.status
-    }, config);
+    const andamento = atividade.transicoes[0]?.status;
+    const criacao = { ...dados, tip_atividade: atividade.tipo };
+    // Uma proposta criada sem andamento é apresentada também no ORDS anterior à migração.
+    if (andamento && !(atividade.tipo === 'PROPOSTA' && andamento === 'APRESENTADO')) {
+        criacao.sta_andamento = andamento;
+    }
+    const { data } = await unimedApi.post('atividades', criacao, config);
     const criado = Number(data?.seq_atividade);
     if (!Number.isSafeInteger(criado) || criado <= 0) throw new Error('O ORDS não retornou o ID da atividade.');
     return criado;
@@ -70,4 +72,18 @@ export async function excluirAtividade(codigoCliente, id) {
         params: { cod_cliente: codigoCliente, seq_atividade: id },
         headers: { 'Content-Type': null }
     });
+}
+
+export async function alterarAndamentoAtividade(codigoCliente, id, anterior, status) {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Identificador da atividade inválido.');
+    const { data } = await unimedApi.put('atividades', {
+        seq_atividade: id,
+        sta_andamento_anterior: anterior,
+        sta_andamento: status
+    }, { params: { cod_cliente: codigoCliente } });
+    const dataAndamento = data?.dta_andamento;
+    if (Number(data?.seq_atividade) !== id || data?.sta_andamento !== status || !/^\d{4}-\d{2}-\d{2}$/.test(dataAndamento)) {
+        throw new Error('O ORDS não confirmou o andamento da atividade.');
+    }
+    return { status, data: dataAndamento };
 }

@@ -15,6 +15,7 @@ O React chama o Express de `backend-simfrete` pela mesma origem do site. O Nginx
 - `GET /api/auth/sessao` retorna `204` sem corpo para sessão ausente, expirada ou revogada. `validadeMs` é o tempo restante em milissegundos no momento da resposta, limitado pela primeira expiração aplicável. Essa consulta é somente de verificação.
 - Nas rotas da aplicação, o middleware responde `401` com `{"codigo":"SESSAO_INVALIDA"}` quando faltar uma sessão válida. Permissão insuficiente com sessão válida retorna `403`. Para códigos de clientes consultados individualmente, pode retornar `404` tanto para cliente inexistente quanto para cliente fora da carteira.
 - Ao enviar o formulário de login, a aba mantém “Entrando…” até confirmar o cookie e carregar os parâmetros. Em seguida abre o menu principal. As outras abas recarregam ao receber o aviso de alteração da sessão. Quando a aba já tem uma sessão válida ao ser aberta, ela mantém a página solicitada.
+- Ao voltar para uma aba aberta, o frontend mantém a página e consulta a sessão quando chega ao prazo confirmado. Ao restaurar uma página do histórico, o frontend verifica a sessão e preserva a tela durante uma falha temporária enquanto o prazo ainda estiver vigente.
 
 ## Sessão no Express
 

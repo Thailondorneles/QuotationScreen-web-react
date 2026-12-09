@@ -13,7 +13,7 @@ A tela foi separada por responsabilidade, preservando os corpos das funções, o
 | `src/hooks/pedido/useCarregarCotacao.js` | Recuperação do cabeçalho salvo e dos cadastros relacionados |
 | `src/hooks/pedido/useConsultasItensPedido.js` | Consultas de notas, últimas compras, lotes e classificação |
 | `src/hooks/pedido/useDadosClientePedido.js` | Preenchimento dos padrões comerciais ao mudar o cliente |
-| `src/domain/pedido/calculos.js` | Tributos, bases, totais e cálculo do preço pela sobra |
+| `src/domain/pedido/tributacaoOracle.js` | Contrato do cálculo Oracle e busca de um preço para a sobra desejada |
 | `src/domain/pedido/validacoes.js` | Validações de envio e classificação das sobras mínimas |
 | `src/domain/pedido/mapeadores.js` | Payload ERP por unidade, endereço, observações e dados da proposta |
 | `src/domain/pedido/regrasItens.js` | Identificação de promoção, contrato, acordo e destaques dos itens |
@@ -33,7 +33,7 @@ Os módulos de ações estão separados em `clientes`, `operacoes`, `precificaca
 - Referências de cache, `nextId`, `nextNumItem` e `recalculoClienteId` continuam pertencendo à mesma instância da cotação.
 - `components/pedido/estilos.js` mantém a ordem original de carregamento dos estilos. Alterar essa ordem pode modificar a precedência de seletores globais.
 - O salvamento grava o cabeçalho e depois todos os itens por `EsPeItensIns`, inclusive unidades desmarcadas. O POST substitui a lista inteira e a API gerencia a versão atual. Falhas nos itens impedem sair da tela ou iniciar a integração; o cabeçalho já gravado permanece para uma nova tentativa.
-- `services/itensPedidoWeb.js` consulta `EsPeItens/:numSeqPedido` com paginação. `acoes/carregarItensCotacao.js` recupera cadastros e impostos, preserva quantidade, preço, custo cotado e seleção salvos e ordena por `numItem`. Os contadores são restaurados para que novos produtos não reutilizem números existentes.
+- `services/itensPedidoWeb.js` consulta `EsPeItens/:numSeqPedido` com paginação. `acoes/carregarItensCotacao.js` recupera cadastros, preserva quantidade, preço, custo cotado e seleção salvos e ordena por `numItem`. Em seguida, `useTributacaoOracle` consulta preços e impostos em lote. Os contadores são restaurados para que novos produtos não reutilizem números existentes.
 - `domain/pedido/itensPersistencia.js` monta o JSON de todas as alternativas. O preço original da lista é capturado em `acoes/precificacao.js` antes da negociação. Fretes, observações e endereços ainda dependem de suas próprias APIs de persistência.
 
 ## Verificação da separação

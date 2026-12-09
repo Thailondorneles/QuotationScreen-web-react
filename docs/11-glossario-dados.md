@@ -433,7 +433,7 @@ Limpar o formulário não elimina todos os caches baseados em `useRef`. Recarreg
 | Estado e fluxo | `src/views/PedidoVenda.js` |
 | Cliente | `src/services/clientes.js` |
 | Item | `src/services/itens.js` |
-| Fiscal | `src/services/impostos.js` |
+| Fiscal | `src/services/tributacaoOracle.js` |
 | Lista de preço | `src/services/listaPreco.js` |
 | Cadastros/endereços | `src/services/*.js` correspondentes |
 | Frete | `src/config/simFreteService.js` |

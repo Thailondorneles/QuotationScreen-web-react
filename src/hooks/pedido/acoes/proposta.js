@@ -5,6 +5,7 @@ import { exportarPropostas } from "../../../services/proposta/propostaService.js
 
 // Recebe os dados e callbacks do render atual; não mantém estado próprio.
 export function criarAcoesProposta({
+    exigirTributacaoAtual,
     sequenciaPedido,
     dataCargaDigitada,
     setModalErro,
@@ -13,6 +14,12 @@ export function criarAcoesProposta({
     setGerandoProposta
 }) {
     function abrirEmissaoProposta() {
+        try {
+            exigirTributacaoAtual();
+        } catch (erro) {
+            setModalErro({ aberto: true, mensagem: erro.message, seqItem: null, focusSelector: null });
+            return;
+        }
         if (dataCargaDigitada && !dataCargaParaIso(dataCargaDigitada)) {
             setModalErro({ aberto: true, mensagem: 'Informe uma data da carga válida no formato dd/mm/aaaa.' });
             return;
@@ -27,9 +34,11 @@ export function criarAcoesProposta({
 
     async function emitirProposta(formato) {
         try {
+            const chaveTributacao = exigirTributacaoAtual();
             setGerandoProposta(true);
             const dadosProposta = obterDadosPropostaTela();
             dadosProposta.cliente = await obterClienteParaProposta(dadosProposta.cliente);
+            exigirTributacaoAtual(undefined, chaveTributacao);
             const propostas = criarPropostasPorUnidade(dadosProposta);
             if (formato === 'contrato') propostas.forEach(proposta => {
                 proposta.numero = sequenciaPedido?.current || '';

@@ -14,6 +14,7 @@ import { getUfByFilter } from '../../services/uf';
 
 export function useCarregarCotacao({
     idRota,
+    parametrosProntos,
     buscarDadosItem,
     setItensPedido,
     setObservacoes,
@@ -60,7 +61,7 @@ export function useCarregarCotacao({
     setDataCargaDigitada
 }) {
     useEffect(() => {
-        if (!idRota) return;
+        if (!idRota || !parametrosProntos) return;
         let ativo = true;
         assinaturaSalva.current = null;
         setCarregandoPedido(true);
@@ -159,5 +160,5 @@ export function useCarregarCotacao({
         }
         carregar();
         return () => { ativo = false; };
-    }, [idRota]);
+    }, [idRota, parametrosProntos]);
 }

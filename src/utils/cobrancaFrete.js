@@ -4,11 +4,6 @@ function numero(valor) {
     return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-export function calcularSobraComFrete(venda, custoProdutos, impostos, custoFrete, freteCobrado) {
-    const sobraReal = venda - custoProdutos - impostos - custoFrete + freteCobrado;
-    return { sobraReal, sobraPercentual: venda > 0 ? sobraReal / venda * 100 : 0 };
-}
-
 // Distribui centavos sem perder o total informado pelo vendedor.
 export function ratearValor(valor, pesos) {
     const total = pesos.reduce((soma, peso) => soma + peso, 0);

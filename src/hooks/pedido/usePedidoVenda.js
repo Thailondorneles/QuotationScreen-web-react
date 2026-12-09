@@ -4,14 +4,16 @@ import { useCarregarCotacao } from './useCarregarCotacao';
 import { useConsultasItensPedido } from './useConsultasItensPedido';
 import { useDadosClientePedido } from './useDadosClientePedido';
 import { useEstadoPedido } from './useEstadoPedido';
+import { useTributacaoOracle } from './useTributacaoOracle';
 
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
-import { useEffect, useMemo } from 'react';
+import { useCallback, useContext, useEffect, useMemo } from 'react';
 
 import { calcularCobrancaFrete } from "../../utils/cobrancaFrete.js";
 
-import { criarCalculosPedido } from '../../domain/pedido/calculos';
+import { montarPayloadTributacao } from '../../domain/pedido/tributacaoOracle';
+import { ParametrosContext } from '../../config/ParametrosContext';
 import { listaPrecoEhPromocional, listaPrecoEhContrato, itemPossuiAcordo, itemPossuiUltimaCompra, itemPossuiPrecoListaBloqueado, itemSemTributacao, getDestaqueClassificacao, getClasseLinhaItem, getCodigoUnidadeCompra, getPedidosAcordoTexto, formatarDataUltimaCompraItem, formatarDataHistoricoCliente } from '../../domain/pedido/regrasItens';
 import { dataAtualErp, apenasNumeros, limparCamposVazios, numeroDecimalBR, valorDecimalErp } from '../../domain/pedido/formatacao';
 import { criarValidacoesPedido } from '../../domain/pedido/validacoes';
@@ -19,7 +21,7 @@ import { criarMapeadoresPedido } from '../../domain/pedido/mapeadores';
 import { criarAcoesPersistencia } from './acoes/persistencia';
 import { criarAcoesClientes } from './acoes/clientes';
 import { criarAcoesOperacoes } from './acoes/operacoes';
-import { criarAcoesPrecificacao } from './acoes/precificacao';
+import { carregarAcordosItem, consultarInfoListaPreco, criarAcoesPrecificacao } from './acoes/precificacao';
 import { criarAcoesItens } from './acoes/itens';
 import { criarAcoesEnderecos } from './acoes/enderecos';
 import { criarAcoesFrete } from './acoes/frete';
@@ -27,12 +29,14 @@ import { criarAcoesObservacoes } from './acoes/observacoes';
 import { criarAcoesIntegracao } from './acoes/integracao';
 import { criarAcoesProposta } from './acoes/proposta';
 import { mapComConcorrencia } from '../../utils/mapComConcorrencia';
+import { consultarTributacaoOracle } from '../../services/tributacaoOracle';
 
 export function usePedidoVenda() {
     const navigate = useNavigate();
     const location = useLocation();
     const { numSeqPedido: idRota } = useParams();
     const estado = useEstadoPedido(idRota);
+    const parametrosProntos = useContext(ParametrosContext);
     const assinaturaAtual = assinaturaCotacao(estado);
     useConfirmarSaida({ ...estado, idRota, assinaturaAtual });
     const {
@@ -47,34 +51,87 @@ export function usePedidoVenda() {
     } = estado;
 
     const cobrancaCalculada = calcularCobrancaFrete(itensPedido, freteSelecionado, opcaoFrete, cobrancaFrete);
-    const chaveRateioFrete = JSON.stringify(itensPedido.map(item => [item.seq, item.unidade, item.selecionado, item.quantidade, item.pesoBruto, item.qtdM3]));
-    // Cada fábrica recebe os dados deste render. Os encaminhamentos abaixo conectam
-    // os módulos sem duplicar estado nem executar consultas durante a composição.
-    const calculosPedido = criarCalculosPedido({
-        ...estado,
-        cobrancaCalculada,
-        numeroDecimalBR
+    const cacheListaPreco = estado.listaPrecoInfoCache;
+    const carregarLista = useCallback((lista, item) => consultarInfoListaPreco(cacheListaPreco.current, lista, item), [cacheListaPreco]);
+    const payloadTributacao = montarPayloadTributacao({ ...estado, cobrancaCalculada });
+    const tributacao = useTributacaoOracle({
+        payload: payloadTributacao,
+        idRota,
+        carregandoDados: !parametrosProntos || estado.carregandoPedido || estado.loadingDadosCliente || estado.loading,
+        carregarLista
     });
+    const resultadoOracle = tributacao.resultado;
+    const itensComRegras = itensPedido.map(item => {
+        const regra = tributacao.regras?.get(item.seq);
+        if (!regra || regra.item.codItem !== Number(item.cod_item) || regra.item.codUnidade !== Number(item.unidade)) {
+            return { ...item, aguardandoListaPreco: true };
+        }
+        const promocional = listaPrecoEhPromocional(regra.lista);
+        return {
+            ...item,
+            semTributacao: regra.item.semTributacao,
+            precoOracle: regra.item.precoUnitarioOriginal,
+            precoListaPromocional: promocional,
+            precoListaBloqueado: listaPrecoEhContrato(regra.lista),
+            valorMinimoLista: promocional ? regra.item.precoUnitarioOriginal : null
+        };
+    });
+    const itensParaSaida = resultadoOracle ? itensComRegras.map(item => {
+        const valores = resultadoOracle.itens.get(item.seq);
+        return {
+            ...item,
+            valorLista: valores.precoUnitarioNegociado,
+            valorListaOriginal: item.valorListaOriginal ?? valores.precoUnitarioOriginal,
+            codListaPreco: valores.codListaPreco,
+            vlrMedio: valores.custoUnitarioMedio
+        };
+    }) : itensComRegras;
 
+    useEffect(() => {
+        if (!resultadoOracle) return;
+        setItensPedido(anteriores => {
+            let alterou = false;
+            const atualizados = anteriores.map(item => {
+                const regra = resultadoOracle.regras.get(item.seq);
+                if (!regra || regra.item.codItem !== Number(item.cod_item) || regra.item.codUnidade !== Number(item.unidade)) return item;
+                if (item.selecionado && regra.item.semTributacao) {
+                    alterou = true;
+                    return { ...item, selecionado: false };
+                }
+                if (listaPrecoEhContrato(regra.lista) && regra.item.precoUnitarioOriginal != null
+                    && regra.item.precoUnitarioOriginal !== regra.item.precoUnitarioNegociado) {
+                    alterou = true;
+                    return { ...item, valorLista: null, sobraDesejada: null };
+                }
+                return item;
+            });
+            return alterou ? atualizados : anteriores;
+        });
+    }, [resultadoOracle, setItensPedido]);
+
+    const chaveRateioFrete = JSON.stringify(itensPedido.map(item => [item.seq, item.unidade, item.selecionado, item.quantidade, item.pesoBruto, item.qtdM3]));
     const validacoesPedido = criarValidacoesPedido({
         ...estado,
+        itensPedido: itensComRegras,
         itemSemTributacao
     });
 
     const mapeadoresPedido = criarMapeadoresPedido({
         ...estado,
+        itensPedido: itensParaSaida,
+        tributacao: resultadoOracle,
         limparCamposVazios,
         getCodigoTipoLogradouro,
         apenasNumeros,
         dataAtualErp,
         valorDecimalErp,
-        cobrancaCalculada,
         getUsuarioIntegracao,
         validarPedidoErp
     });
 
     const acoesPersistencia = criarAcoesPersistencia({
         ...estado,
+        itensPedido: itensParaSaida,
         getCodigoTipoLogradouro,
         assinaturaAtual,
         navigate,
@@ -86,30 +143,22 @@ export function usePedidoVenda() {
         ...estado,
         limparEnderecoCep,
         mapComConcorrencia,
-        buscarDadosItemComTentativas
+        carregarAcordosItem
     });
 
-    const acoesOperacoes = criarAcoesOperacoes({
-        ...estado,
-        mapComConcorrencia,
-        buscarDadosItem
-    });
+    const acoesOperacoes = criarAcoesOperacoes(estado);
 
-    const acoesPrecificacao = criarAcoesPrecificacao({
-        ...estado,
-        mapComConcorrencia,
-        listaPrecoEhPromocional,
-        listaPrecoEhContrato,
-        getCodigoPessoaCliente
-    });
+    const acoesPrecificacao = criarAcoesPrecificacao(estado);
 
     const acoesItens = criarAcoesItens({
         ...estado,
+        itensPedido: itensComRegras,
+        validarImportacaoOracle,
+        simularPrecoPorSobra: tributacao.simularPrecoPorSobra,
+        priorizarConsulta: tributacao.priorizarConsulta,
         buscarDadosItem,
         mapComConcorrencia,
         numeroDecimalBR,
-        calcularPercentualMaximoSobra,
-        calcularValorListaPorSobra,
         itemSemTributacao
     });
 
@@ -120,6 +169,7 @@ export function usePedidoVenda() {
 
     const acoesFrete = criarAcoesFrete({
         ...estado,
+        itensPedido: itensParaSaida,
         temEnderecoEntrega,
         apenasNumeros,
         buscarDetalhesClientePedido
@@ -129,6 +179,8 @@ export function usePedidoVenda() {
 
     const acoesIntegracao = criarAcoesIntegracao({
         ...estado,
+        exigirTributacaoAtual,
+        obterSobraUnidade: unidade => resultadoOracle?.totais.get(unidade)?.sobraPercentual,
         obterItensSelecionadosPorUnidades,
         calcularValoresItem,
         getPercentualMinimoSobraPorClassificacao,
@@ -140,6 +192,7 @@ export function usePedidoVenda() {
 
     const acoesProposta = criarAcoesProposta({
         ...estado,
+        exigirTributacaoAtual,
         obterDadosPropostaTela
     });
 
@@ -151,7 +204,7 @@ export function usePedidoVenda() {
             ? prev.map(item => ({ ...item, sobraDesejada: null })) : prev);
     }, [opcaoFrete, cobrancaFrete, freteSelecionado]);
 
-    useCarregarCotacao({ ...estado, idRota, buscarDadosItem });
+    useCarregarCotacao({ ...estado, idRota, parametrosProntos, buscarDadosItem });
 
     async function persistirPedido(...args) { return acoesPersistencia.persistirPedido(...args); }
 
@@ -180,15 +233,41 @@ export function usePedidoVenda() {
 
     async function atualizarCliente(...args) { return acoesClientes.atualizarCliente(...args); }
 
-    async function recalcularItensManualmente(...args) { return acoesPrecificacao.recalcularItensManualmente(...args); }
+    function recalcularItensManualmente() {
+        if (!payloadTributacao) {
+            estado.setModalErro({
+                aberto: true,
+                mensagem: itensPedido.length
+                    ? 'Informe cliente, operação e condição de pagamento antes de recalcular os itens.'
+                    : 'Não há itens para recalcular.'
+            });
+            return;
+        }
+        cacheListaPreco.current.clear();
+        tributacao.recalcular();
+    }
 
     async function carregarTiposLogradouro(...args) { return acoesEnderecos.carregarTiposLogradouro(...args); }
 
     async function buscarDadosItem(...args) { return acoesPrecificacao.buscarDadosItem(...args); }
 
-    async function buscarDadosItemComTentativas(...args) { return acoesPrecificacao.buscarDadosItemComTentativas(...args); }
-
     async function importarItensExcel(...args) { return acoesItens.importarItensExcel(...args); }
+
+    async function validarImportacaoOracle(itensImportados, linhas) {
+        const payload = montarPayloadTributacao({
+            ...estado,
+            itensPedido: itensImportados,
+            opcaoFrete: 'CIF',
+            cobrancaCalculada: { porItem: {} }
+        });
+        if (!payload) throw new Error('Informe cliente, operação e condição de pagamento antes de importar.');
+        const { itens } = await consultarTributacaoOracle(payload);
+        const item = [...itens.values()].find(linha => linha.semTributacao);
+        if (item) {
+            const linha = linhas.find(registro => registro.codigo === item.codItem);
+            throw new Error(`Linha ${linha?.linha ?? item.codItem}: item sem tributação para a unidade ${item.codUnidade}.`);
+        }
+    }
 
     async function adicionarItem(...args) { return acoesItens.adicionarItem(...args); }
 
@@ -198,15 +277,9 @@ export function usePedidoVenda() {
 
     function navegarCamposItens(...args) { return acoesItens.navegarCamposItens(...args); }
 
-    function handleValorListaChange(...args) { return acoesItens.handleValorListaChange(...args); }
-
-    function validarValorListaPromocional(...args) { return acoesItens.validarValorListaPromocional(...args); }
-
-    function calcularValorListaPorSobra(...args) { return calculosPedido.calcularValorListaPorSobra(...args); }
+    function aplicarPrecoUnitario(...args) { return acoesItens.aplicarPrecoUnitario(...args); }
 
     function handleSobraPercentualChange(...args) { return acoesItens.handleSobraPercentualChange(...args); }
-
-    function calcularPercentualMaximoSobra(...args) { return calculosPedido.calcularPercentualMaximoSobra(...args); }
 
     function aplicarSobraPercentual(...args) { return acoesItens.aplicarSobraPercentual(...args); }
 
@@ -216,7 +289,9 @@ export function usePedidoVenda() {
 
     function selecionarItensPorUnidade(...args) { return acoesItens.selecionarItensPorUnidade(...args); }
 
-    function calcularValoresItem(...args) { return calculosPedido.calcularValoresItem(...args); }
+    function calcularValoresItem(item) {
+        return resultadoOracle?.itens.get(item.seq);
+    }
 
     function getStatusHistoricoCliente(...args) { return acoesClientes.getStatusHistoricoCliente(...args); }
 
@@ -282,6 +357,17 @@ export function usePedidoVenda() {
 
     function validarPedidoErp(...args) { return validacoesPedido.validarPedidoErp(...args); }
 
+    function exigirTributacaoAtual(unidades, chaveEsperada) {
+        const chave = tributacao.exigirAtual(unidades, chaveEsperada);
+        if (unidades) {
+            const linhas = itensParaSaida.filter(item => item.selecionado && unidades.map(Number).includes(Number(item.unidade)));
+            const precoInvalido = linhas.find(item => (item.precoListaPromocional && item.valorLista < item.valorMinimoLista)
+                || (item.precoListaBloqueado && item.valorLista !== item.precoOracle));
+            if (precoInvalido) throw new Error(`Revise o preço de lista do item ${precoInvalido.cod_item} antes de enviar ao ERP.`);
+        }
+        return chave;
+    }
+
     function obterItensSelecionadosPorUnidades(...args) { return mapeadoresPedido.obterItensSelecionadosPorUnidades(...args); }
 
     function getPercentualMinimoSobraPorClassificacao(...args) { return validacoesPedido.getPercentualMinimoSobraPorClassificacao(...args); }
@@ -313,7 +399,7 @@ export function usePedidoVenda() {
     useDadosClientePedido({ ...estado, carregarRepresentanteCliente, buscarDetalhesClientePedido, carregarObservacoesCliente, carregarHistoricoCliente });
 
     const itensAgrupados = Array.from(
-        itensPedido.reduce((grupos, item) => {
+        itensComRegras.reduce((grupos, item) => {
             if (!grupos.has(item.grupoId)) {
                 grupos.set(item.grupoId, { grupoId: item.grupoId });
             }
@@ -343,19 +429,7 @@ export function usePedidoVenda() {
     const unidadesComItensSelecionados = [...new Set(
         itensPedido.filter(item => item.selecionado).map(item => Number(item.unidade))
     )].sort((a, b) => a - b);
-    const totaisPorUnidade = itensPedido
-        .filter(item => item.selecionado)
-        .reduce((totais, item) => {
-            const valores = calcularValoresItem(item);
-            const totaisUnidade = totais[item.unidade];
-            totaisUnidade.valorVenda += Number(valores.valorVendaTotal || 0);
-            totaisUnidade.frete += Number(item.valorFrete || 0);
-            totaisUnidade.sobra += Number(valores.sobraReal || 0);
-            return totais;
-        }, {
-            201: { valorVenda: 0, frete: 0, sobra: 0 },
-            203: { valorVenda: 0, frete: 0, sobra: 0 }
-        });
+    const totaisPorUnidade = Object.fromEntries(resultadoOracle?.totais ?? []);
     const statusHistoricoCliente = getStatusHistoricoCliente();
     const limiteCreditoRuim = creditoCliente.atingido !== null
         && (creditoCliente.atingido < 0 || creditoCliente.atingido > 100);
@@ -370,6 +444,9 @@ export function usePedidoVenda() {
 
     return {
         ...estado,
+        seqEmSimulacao: tributacao.seqEmSimulacao,
+        statusTributacao: tributacao.status,
+        erroTributacao: tributacao.erro,
         buscarClientePorCodigo,
         statusHistoricoCliente,
         formatarDataHistoricoCliente,
@@ -400,8 +477,7 @@ export function usePedidoVenda() {
         handleQuantidadeChange,
         validarMultiplo,
         navegarCamposItens,
-        handleValorListaChange,
-        validarValorListaPromocional,
+        aplicarPrecoUnitario,
         handleSobraPercentualChange,
         aplicarSobraPercentual,
         cotar,

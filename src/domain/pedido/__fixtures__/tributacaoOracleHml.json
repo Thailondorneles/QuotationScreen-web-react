@@ -1,0 +1,270 @@
+{
+	"status": "OK",
+	"items": [
+		{
+			"seq": 1,
+			"codItem": 11028,
+			"codUnidade": 201,
+			"quantidade": 50,
+			"selecionado": true,
+			"precoUnitarioOriginal": 24.0445,
+			"precoUnitarioNegociado": 23.9,
+			"valorVendaTotal": 1195,
+			"custoUnitarioMedio": 16.2957,
+			"valorCustoTotal": 814.785,
+			"codListaPreco": 1,
+			"codDefine": 2020,
+			"indConsumidor": 1,
+			"numSeqBusca": 110,
+			"semTributacao": false,
+			"codSituacaoIbs": 0,
+			"codClassificacaoIbs": 1,
+			"statusIva": "CALCULADO",
+			"motivoIvaPendente": null,
+			"modeloIva": "IVA_NA_BASE_ICMS",
+			"icmsProvisorio": false,
+			"tributos": {
+				"ipi": {
+					"baseCalculo": 1195,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				},
+				"icms": {
+					"baseCalculo": 1240.56,
+					"aliquotaAplicada": 12.00013,
+					"valor": 148.868812728
+				},
+				"fcp": {
+					"baseCalculo": 1195,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				},
+				"difal": {
+					"baseCalculo": 0,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				},
+				"st": {
+					"baseCalculo": 0,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				},
+				"pis": {
+					"baseCalculo": 1046.13,
+					"aliquotaAplicada": 0.65,
+					"valor": 6.8
+				},
+				"cofins": {
+					"baseCalculo": 1046.13,
+					"aliquotaAplicada": 3,
+					"valor": 31.38
+				},
+				"icmsDesonerado": {
+					"baseCalculo": 1195,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				},
+				"cbs": {
+					"baseCalculo": 1007.95,
+					"aliquotaNominal": 11.2,
+					"aliquotaEfetiva": 4.48,
+					"aliquotaAplicada": 4.48,
+					"valor": 45.16
+				},
+				"ibsUf": {
+					"baseCalculo": 1007.95,
+					"aliquotaNominal": 0.1,
+					"aliquotaEfetiva": 0.04,
+					"aliquotaAplicada": 0.04,
+					"valor": 0.4
+				},
+				"ibsMun": {
+					"baseCalculo": 1007.95,
+					"aliquotaNominal": 0,
+					"aliquotaEfetiva": 0,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				}
+			},
+			"componentesBases": {
+				"venda": 1195,
+				"freteIpi": 0,
+				"freteIcms": 0,
+				"ipiIcms": 0,
+				"baseIcmsSemIva": 1195,
+				"ivaIcms": 45.56,
+				"freteSubstituicao": 0,
+				"ipiSubstituicao": 0,
+				"baseStInicial": 0,
+				"origemBaseSt": null,
+				"codListaSt": null,
+				"precoListaStUtilizado": null,
+				"indiceSt": null,
+				"fretePisCofins": 0,
+				"ipiPisCofins": 0,
+				"icmsAbatidoPisCofins": 148.87,
+				"freteIva": 0,
+				"icmsAbatidoIva": 148.87,
+				"pisAbatidoIva": 6.8,
+				"cofinsAbatidoIva": 31.38
+			},
+			"freteCustoRateado": 0,
+			"freteCobradoNaNota": 0,
+			"freteConsideradoNaSobra": 0,
+			"tipoCobranca": "CIF",
+			"totalIva": 45.56,
+			"totalComIva": 1240.56,
+			"totalImpostos": 194.428812728,
+			"impostosSobreSobra": 148.868812728,
+			"sobraBruta": 380.215,
+			"sobraReal": 231.346187272,
+			"sobraPercentual": 19.35951357924686192468619246861924686192
+		},
+		{
+			"seq": 2,
+			"codItem": 11028,
+			"codUnidade": 203,
+			"quantidade": 2,
+			"selecionado": true,
+			"precoUnitarioOriginal": 24.0445,
+			"precoUnitarioNegociado": 100,
+			"valorVendaTotal": 200,
+			"custoUnitarioMedio": 75,
+			"valorCustoTotal": 150,
+			"codListaPreco": 1,
+			"codDefine": 2020,
+			"indConsumidor": 1,
+			"numSeqBusca": 20,
+			"semTributacao": false,
+			"codSituacaoIbs": 0,
+			"codClassificacaoIbs": 1,
+			"statusIva": "CALCULADO",
+			"motivoIvaPendente": null,
+			"modeloIva": "IVA_NA_BASE_ICMS",
+			"icmsProvisorio": false,
+			"tributos": {
+				"ipi": {
+					"baseCalculo": 200,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				},
+				"icms": {
+					"baseCalculo": 201.84,
+					"aliquotaAplicada": 4,
+					"valor": 8.0736
+				},
+				"fcp": {
+					"baseCalculo": 200,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				},
+				"difal": {
+					"baseCalculo": 200,
+					"aliquotaAplicada": 13,
+					"valor": 26
+				},
+				"st": {
+					"baseCalculo": 0,
+					"aliquotaAplicada": 17,
+					"valor": 0
+				},
+				"pis": {
+					"baseCalculo": 191.93,
+					"aliquotaAplicada": 0.65,
+					"valor": 1.25
+				},
+				"cofins": {
+					"baseCalculo": 191.93,
+					"aliquotaAplicada": 3,
+					"valor": 5.76
+				},
+				"icmsDesonerado": {
+					"baseCalculo": 200,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				},
+				"cbs": {
+					"baseCalculo": 184.92,
+					"aliquotaNominal": 0.9,
+					"aliquotaEfetiva": 0.9,
+					"aliquotaAplicada": 0.9,
+					"valor": 1.66
+				},
+				"ibsUf": {
+					"baseCalculo": 184.92,
+					"aliquotaNominal": 0.1,
+					"aliquotaEfetiva": 0.1,
+					"aliquotaAplicada": 0.1,
+					"valor": 0.18
+				},
+				"ibsMun": {
+					"baseCalculo": 184.92,
+					"aliquotaNominal": 0,
+					"aliquotaEfetiva": 0,
+					"aliquotaAplicada": 0,
+					"valor": 0
+				}
+			},
+			"componentesBases": {
+				"venda": 200,
+				"freteIpi": 0,
+				"freteIcms": 0,
+				"ipiIcms": 0,
+				"baseIcmsSemIva": 200,
+				"ivaIcms": 1.84,
+				"freteSubstituicao": 0,
+				"ipiSubstituicao": 0,
+				"baseStInicial": 0,
+				"origemBaseSt": null,
+				"codListaSt": null,
+				"precoListaStUtilizado": null,
+				"indiceSt": null,
+				"fretePisCofins": 0,
+				"ipiPisCofins": 0,
+				"icmsAbatidoPisCofins": 8.07,
+				"freteIva": 0,
+				"icmsAbatidoIva": 8.07,
+				"pisAbatidoIva": 1.25,
+				"cofinsAbatidoIva": 5.76
+			},
+			"freteCustoRateado": 0,
+			"freteCobradoNaNota": 0,
+			"freteConsideradoNaSobra": 0,
+			"tipoCobranca": "CIF",
+			"totalIva": 1.84,
+			"totalComIva": 201.84,
+			"totalImpostos": 35.9136,
+			"impostosSobreSobra": 34.0736,
+			"sobraBruta": 50,
+			"sobraReal": 15.9264,
+			"sobraPercentual": 7.9632
+		}
+	],
+	"totaisUnidade": [
+		{
+			"codUnidade": 201,
+			"valorVendaTotal": 1195,
+			"freteCustoRateado": 0,
+			"freteCobradoNaNota": 0,
+			"fretePercentual": null,
+			"totalIva": 45.56,
+			"totalComIva": 1240.56,
+			"statusIva": "CALCULADO",
+			"sobraReal": 231.346187272,
+			"sobraPercentual": 19.35951357924686192468619246861924686192
+		},
+		{
+			"codUnidade": 203,
+			"valorVendaTotal": 200,
+			"freteCustoRateado": 0,
+			"freteCobradoNaNota": 0,
+			"fretePercentual": null,
+			"totalIva": 1.84,
+			"totalComIva": 201.84,
+			"statusIva": "CALCULADO",
+			"sobraReal": 15.9264,
+			"sobraPercentual": 7.9632
+		}
+	],
+	"modo": "HML_TESTE_VALORES_RATEADOS"
+}

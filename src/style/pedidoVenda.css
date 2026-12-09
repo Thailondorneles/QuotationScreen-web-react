@@ -300,6 +300,10 @@ label {
     text-transform: uppercase;
 }
 
+.pedido-total-label-iva {
+    margin-top: 5px;
+}
+
 .pedido-total-card strong {
     color: #263238;
     font-size: 13px;
@@ -1154,6 +1158,18 @@ label {
 
 .itens-grid-unidade th:nth-child(5),
 .itens-grid-unidade td:nth-child(5) { width: 72px; }
+
+.item-total-com-iva {
+    display: flex;
+    flex-direction: column;
+    margin-top: 3px;
+    line-height: 1.1;
+}
+
+.item-total-com-iva small {
+    font-size: 9px;
+    color: #596268;
+}
 
 .itens-grid-unidade th:nth-child(6),
 .itens-grid-unidade td:nth-child(6) { width: 58px; }

@@ -1,6 +1,7 @@
 const express = require('express');
 const axios = require('axios');
 const dotenv = require('dotenv');
+const path = require('node:path');
 const http = require('http');
 const https = require('https');
 const { registrarIntegracaoLog } = require('./services/integracaoLog');
@@ -10,8 +11,9 @@ const { criarPrazosSessao } = require('./services/prazosSessao');
 const { criarConsultaCarteira } = require('./services/carteira');
 const { criarAcessoConfiguracoes, interpretarPerfis, parametrosDeAplicacao, ID_PERFIS_CONFIGURACOES } =
   require('./services/acessoConfiguracoes');
+const { criarHandlerTributacaoOracle } = require('./services/tributacaoOracle');
 
-dotenv.config({ quiet: true });
+dotenv.config({ path: path.join(__dirname, '.env'), quiet: true });
 
 process.on('unhandledRejection', (reason) => {
 
@@ -103,7 +105,10 @@ app.use('/api', sessao.exigirSessao);
 app.get('/api/unimed/parsConf', async (_req, res) => {
   try {
     const acesso = await acessoConfiguracoes.consultar(res.locals.usuario.codigoPessoa);
-    return res.json({ items: parametrosDeAplicacao(acesso.items), podeAcessarConfiguracoes: acesso.permitido });
+    return res.json({
+      items: parametrosDeAplicacao(acesso.items),
+      podeAcessarConfiguracoes: acesso.permitido
+    });
   } catch {
     return res.status(502).json({ erro: 'Não foi possível carregar os parâmetros da aplicação.' });
   }
@@ -255,12 +260,14 @@ app.get(/^\/api\/unimed\/carteira\/(.+)$/, async (req, res) => {
   }
 });
 
+app.post('/api/unimed/calcularTributacao', criarHandlerTributacaoOracle(unimedApi));
+
 app.use('/api/unimed', async (req, res) => {
   const encodedPath = req.originalUrl
     .slice(req.baseUrl.length)
     .split('?')[0];
   const targetPath = encodedPath.replace(/^\/+/, '');
-  if (/^(?:atividades|propostasAguardandoCliente)(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
+  if (/^(?:atividades|propostasAguardandoCliente|impostos)(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
   // Mantém o proxy no módulo Unimed e reserva a autenticação às rotas internas.
   if (targetPath && (!/^(?!auth(?:\/|$))[a-z][a-z0-9]*(?:\/|$)/i.test(targetPath) ||
       /(?:^|\/)\.{1,2}(?:\/|$)|\\|%(?:2f|5c|2e|25)/i.test(targetPath))) {

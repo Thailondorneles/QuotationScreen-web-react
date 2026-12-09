@@ -9,12 +9,7 @@ export function criarAcoesOperacoes({
     operacao,
     cliente,
     itensPedido,
-    recalculoClienteId,
     setFreteSelecionado,
-    setLoading,
-    mapComConcorrencia,
-    buscarDadosItem,
-    setItensPedido,
     codOperacaoTriangulacaoDigitado,
     operacaoTriangulacao,
     setOperacaoTriangulacao,
@@ -45,56 +40,12 @@ export function criarAcoesOperacoes({
         }
     }
 
-    async function atualizarOperacao(novaOperacao) {
+    function atualizarOperacao(novaOperacao) {
         const codigoAtual = String(operacao?.cod_oper ?? '').trim();
         const codigoNovo = String(novaOperacao?.cod_oper ?? '').trim();
-        const mudouOperacao = codigoAtual !== codigoNovo;
-
         setOperacao(novaOperacao);
-
-        if (!mudouOperacao || !codigoNovo || !cliente?.cod_pessoa || !itensPedido.length) {
-            return;
-        }
-
-        const idRecalculo = ++recalculoClienteId.current;
-        setFreteSelecionado({ 201: null, 203: null });
-        setLoading(true);
-
-        try {
-            const resultados = await mapComConcorrencia(itensPedido, 3, async item => ({
-                seq: item.seq,
-                dados: await buscarDadosItem(item, { operacaoAtual: novaOperacao })
-            }));
-            const dadosPorSeq = new Map();
-            const erros = [];
-
-            resultados.forEach(resultado => {
-                if (resultado.status === 'fulfilled') {
-                    dadosPorSeq.set(resultado.value.seq, resultado.value.dados);
-                } else {
-                    erros.push(resultado.reason);
-                }
-            });
-
-            if (idRecalculo === recalculoClienteId.current) {
-                setItensPedido(prev => prev.map(item =>
-                    dadosPorSeq.has(item.seq)
-                        ? {
-                            ...item,
-                            ...dadosPorSeq.get(item.seq),
-                            selecionado: dadosPorSeq.get(item.seq).semTributacao ? false : item.selecionado
-                        }
-                        : item
-                ));
-            }
-
-            if (erros.length && idRecalculo === recalculoClienteId.current) {
-                alert('Erro ao recalcular impostos para alguns itens na nova operação.');
-            }
-        } finally {
-            if (idRecalculo === recalculoClienteId.current) {
-                setLoading(false);
-            }
+        if (codigoAtual !== codigoNovo && codigoNovo && cliente?.cod_pessoa && itensPedido.length) {
+            setFreteSelecionado({ 201: null, 203: null });
         }
     }
 

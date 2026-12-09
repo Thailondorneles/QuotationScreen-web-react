@@ -1,5 +1,7 @@
 # 03 — Regras de negócio e cálculos
 
+O Oracle fornece os valores de venda, tributos, bases, IVA e sobra utilizados pela aplicação. As fórmulas tributárias documentadas a seguir registram a lógica anterior para consulta histórica. A composição vigente é determinada pelo retorno de [POST calcularTributacao](04-integracoes-apis.md#cálculo-de-preços-e-tributos-no-oracle).
+
 ## 1. Princípios gerais
 
 - Cálculos consideram apenas registros daquela unidade.

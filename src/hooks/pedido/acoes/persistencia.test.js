@@ -50,9 +50,14 @@ test('integrar sem salvar aguarda as observações e bloqueia o ERP se a gravaç
     salvarCabecalhoPedido.mockImplementation(async () => etapas.push('cabecalho'));
     salvarItensPedido.mockImplementation(async () => etapas.push('itens'));
     let rejeitar;
+    let avisarGravacao;
+    const gravacaoIniciada = new Promise(resolve => { avisarGravacao = resolve; });
     salvarObservacoesPedido.mockImplementation(() => {
         etapas.push('observacoes');
-        return new Promise((resolve, reject) => { rejeitar = reject; });
+        return new Promise((resolve, reject) => {
+            rejeitar = reject;
+            avisarGravacao();
+        });
     });
     const assinaturaSalva = { current: null };
     const { persistirPedido } = criarAcoesPersistencia({
@@ -66,11 +71,12 @@ test('integrar sem salvar aguarda as observações e bloqueia o ERP se a gravaç
     const setModalErro = jest.fn();
     const integracao = criarAcoesIntegracao({
         persistirPedido, montarPayloadsPedidoErp, setModalErro,
+        exigirTributacaoAtual: jest.fn(),
         operacaoPersistencia: { current: false }, setLoading: jest.fn()
     });
     const envio = integracao.enviarPedidosAoErp([201], {});
     // Aguarda a entrada na gravação das observações, ainda pendente.
-    while (!rejeitar) await Promise.resolve();
+    await gravacaoIniciada;
     expect(etapas).toEqual(['cabecalho', 'itens', 'observacoes']);
     expect(salvarCabecalhoPedido).toHaveBeenCalledWith(expect.objectContaining({
         desConsultor: 'MARILIA KRENZ DE PINHO'

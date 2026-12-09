@@ -5,7 +5,7 @@ import '../style/lovStyle.css';
 import { FaX, FaChevronLeft, FaChevronRight } from "react-icons/fa6";
 import { FaStar, FaHourglassHalf } from "react-icons/fa";
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getImpostosCached } from '../services/impostos.js';
+import { consultarPrecosCatalogoOracle } from '../services/tributacaoOracle';
 import { getItens, getItensAcordos, getItensLotesCached } from '../services/itens';
 
 const ITENS_POR_PAGINA = 25;
@@ -36,6 +36,7 @@ function correspondeAoLike(valor, filtro) {
 }
 
 function formatarMoeda(valor) {
+    if (valor == null) return '-';
     const numero = Number(valor);
     if (!Number.isFinite(numero)) return '-';
 
@@ -89,7 +90,9 @@ export function LovItens({ isOpen, setLovOpen, onSelect, itensExistentes = [], c
     const [loading, setLoading] = useState(false);
     const [erroBusca, setErroBusca] = useState('');
     const [acordosMap, setAcordosMap] = useState({});
-    const [precosImpostosMap, setPrecosImpostosMap] = useState({});
+    const [precosLista, setPrecosLista] = useState({});
+    const [erroPrecos, setErroPrecos] = useState('');
+    const cachePrecos = useRef({ contexto: null, itens: new Map() });
     const [loadingValores, setLoadingValores] = useState(false);
     const [atualizadoEm, setAtualizadoEm] = useState(0);
     const [lotesProximosMap, setLotesProximosMap] = useState({});
@@ -127,19 +130,6 @@ export function LovItens({ isOpen, setLovOpen, onSelect, itensExistentes = [], c
             });
 
         return requisicaoItens;
-    }
-
-    async function obterPrecoImpostosGlobal(codItem, unidade) {
-        return getImpostosCached({
-            codOper,
-            codUnidade: unidade,
-            codPessoa: codCliente,
-            codCondPgto,
-            codItem
-        })
-            .then(response => response.data?.vlr_item ?? null)
-            .catch(() => null);
-
     }
 
     useEffect(() => {
@@ -346,49 +336,54 @@ export function LovItens({ isOpen, setLovOpen, onSelect, itensExistentes = [], c
     }, [isOpen, itensPaginados, codCliente]);
 
     useEffect(() => {
+        setErroPrecos('');
         if (!isOpen || !itensPaginados.length) {
             setLoadingValores(false);
             return;
         }
         if (!codCliente || !codOper || !codCondPgto) {
+            setPrecosLista({});
             setLoadingValores(false);
             return;
         }
 
-        let ativo = true;
-        setLoadingValores(true);
-        setPrecosImpostosMap({});
-
-        // use obterPrecoImpostosGlobal (shared helper) to fetch prices
-
-        (async () => {
-            try {
-                const resultados = await mapComConcorrencia(itensPaginados, 2, async item => {
-                    const [lista201, lista203] = await Promise.all([
-                        obterPrecoImpostosGlobal(item.cod_item, 201),
-                        obterPrecoImpostosGlobal(item.cod_item, 203)
-                    ]);
-
-                    return { codItem: item.cod_item, lista201, lista203 };
-                }, () => ativo);
-
-                if (!ativo) return;
-
-                setPrecosImpostosMap(prev => ({
-                    ...prev,
-                    ...Object.fromEntries(resultados.map(resultado => [resultado.codItem, {
-                        lista201: resultado.lista201,
-                        lista203: resultado.lista203
-                    }]))
-                }));
-            } finally {
-                if (ativo) {
-                    setLoadingValores(false);
-                }
+        const contexto = JSON.stringify([codCliente, codOper, codCondPgto]);
+        if (cachePrecos.current.contexto !== contexto) {
+            cachePrecos.current = { contexto, itens: new Map() };
+        }
+        const cache = cachePrecos.current.itens;
+        const precosDisponiveis = {};
+        const codigosPendentes = [];
+        const agora = Date.now();
+        for (const { cod_item: codigo } of itensPaginados) {
+            const entrada = cache.get(String(codigo));
+            if (entrada?.expiraEm > agora) {
+                precosDisponiveis[codigo] = entrada.precos;
+            } else {
+                codigosPendentes.push(codigo);
             }
-        })();
+        }
+        setPrecosLista(precosDisponiveis);
+        setLoadingValores(codigosPendentes.length > 0);
+        if (!codigosPendentes.length) return;
 
-        return () => { ativo = false; };
+        const controller = new AbortController();
+        consultarPrecosCatalogoOracle({ codCliente, codOper, codCondPgto, codigos: codigosPendentes }, controller.signal)
+            .then(precos => {
+                if (controller.signal.aborted) return;
+                const expiraEm = Date.now() + CACHE_TTL;
+                for (const [codigo, valor] of Object.entries(precos)) {
+                    cache.set(codigo, { precos: valor, expiraEm });
+                }
+                setPrecosLista({ ...precosDisponiveis, ...precos });
+            })
+            .catch(erro => {
+                if (!controller.signal.aborted) setErroPrecos(erro.message);
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setLoadingValores(false);
+            });
+        return () => controller.abort();
     }, [isOpen, itensPaginados, codCliente, codOper, codCondPgto]);
 
     if (!isOpen) return null;
@@ -567,6 +562,7 @@ export function LovItens({ isOpen, setLovOpen, onSelect, itensExistentes = [], c
                 </div>
                 {erroQuantidade && <div role="alert" className="lov-quantidade-erro">{erroQuantidade}</div>}
                 {erroBusca && <div role="alert" className="lov-quantidade-erro">{erroBusca}</div>}
+                {erroPrecos && <div role="alert" className="lov-quantidade-erro">{erroPrecos}</div>}
                 <div className="lov-list-frame">
                     {loading && (
                         <div className="lov-loading">
@@ -607,9 +603,8 @@ export function LovItens({ isOpen, setLovOpen, onSelect, itensExistentes = [], c
                                     : [];
                                 const temUltimaCompra = comprasItem.length > 0;
                                 const loteProximo = lotesProximosMap[String(item.cod_item)];
-                                const precoItem = precosImpostosMap[item.cod_item];
-                                const loadingLista201 = loadingValores && (precoItem?.lista201 == null);
-                                const loadingLista203 = loadingValores && (precoItem?.lista203 == null);
+                                const precoItem = precosLista[item.cod_item];
+                                const loadingPreco = loadingValores && !precoItem;
 
                                 return (
                                     <tr
@@ -680,17 +675,17 @@ export function LovItens({ isOpen, setLovOpen, onSelect, itensExistentes = [], c
                                              />
                                          </td>
                                          <td className="lov-value-col">
-                                            {loadingLista201 ? (
+                                            {loadingPreco ? (
                                                 <span className="lov-spinner" style={{ width: 16, height: 16, borderWidth: 2 }}></span>
                                             ) : (
-                                                formatarMoeda(precosImpostosMap[item.cod_item]?.lista201)
+                                                formatarMoeda(precoItem?.lista201)
                                             )}
                                          </td>
                                          <td className="lov-value-col">
-                                            {loadingLista203 ? (
+                                            {loadingPreco ? (
                                                 <span className="lov-spinner" style={{ width: 16, height: 16, borderWidth: 2 }}></span>
                                             ) : (
-                                                formatarMoeda(precosImpostosMap[item.cod_item]?.lista203)
+                                                formatarMoeda(precoItem?.lista203)
                                             )}
                                          </td>
                                          <td className="lov-date-col">{formatarData(comprasItem[0]?.dta_emissao)}</td>

@@ -94,6 +94,9 @@ function FormularioPedidoVenda() {
             />
 
             <ItensPedido
+                seqEmSimulacao={pedido.seqEmSimulacao}
+                statusTributacao={pedido.statusTributacao}
+                erroTributacao={pedido.erroTributacao}
                 loading={pedido.loading}
                 loadingDadosCliente={pedido.loadingDadosCliente}
                 setImportacaoAberta={pedido.setImportacaoAberta}
@@ -118,10 +121,7 @@ function FormularioPedidoVenda() {
                 handleQuantidadeChange={pedido.handleQuantidadeChange}
                 validarMultiplo={pedido.validarMultiplo}
                 navegarCamposItens={pedido.navegarCamposItens}
-                valorListaEmEdicao={pedido.valorListaEmEdicao}
-                setValorListaEmEdicao={pedido.setValorListaEmEdicao}
-                handleValorListaChange={pedido.handleValorListaChange}
-                validarValorListaPromocional={pedido.validarValorListaPromocional}
+                aplicarPrecoUnitario={pedido.aplicarPrecoUnitario}
                 handleSobraPercentualChange={pedido.handleSobraPercentualChange}
                 aplicarSobraPercentual={pedido.aplicarSobraPercentual}
                 cliente={pedido.cliente}

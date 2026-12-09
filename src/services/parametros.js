@@ -12,7 +12,9 @@ export function carregarTemaAmbiente() {
 function getParametros() {
     return consultarComCache('parametros', () =>
         unimedApi.get('parsConf', { timeout: 10000, params: { _atualizacao: Date.now() } }).then(response => {
-            if (!Array.isArray(response.data?.items)) throw new Error('Resposta inválida dos parâmetros.');
+            if (!Array.isArray(response.data?.items)) {
+                throw new Error('Resposta inválida dos parâmetros.');
+            }
             return response;
         }), Infinity);
 }

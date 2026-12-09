@@ -47,3 +47,16 @@ test('autoriza detalhes após localizar o cliente na carteira paginada e evita c
   ]);
   assert.deepEqual(chamadas.slice(2), ['clientes', 'clientes', 'ClienteDetalhado/78', 'representantesCliente/78']);
 });
+
+test('consulta propostas aguardando com a paginação e o representante da sessão', async () => {
+  const consultar = criarConsultaCarteira({ get: async (rota, { params }) => {
+    assert.equal(rota, 'propostasAguardandoCliente');
+    assert.deepEqual(params, { offset: '25', limit: '25', cod_rep_externo: 12 });
+    return { data: { items: [{ cod_rep_externo: 12 }] } };
+  } });
+
+  const resposta = await consultar('propostasAguardandoCliente', {
+    offset: '25', limit: '25', cod_rep_externo: '99', situacao: '37'
+  }, 12, true);
+  assert.equal(resposta.data.items.length, 1);
+});

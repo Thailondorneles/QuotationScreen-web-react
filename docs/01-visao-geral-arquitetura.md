@@ -181,7 +181,7 @@ Pedidos ERP e propostas são gerados por unidade e podem ter conteúdo e frete d
 
 ### Cálculos no frontend
 
-Sobra, impostos estimados e rateio de frete são calculados no navegador. Mudanças em regras fiscais exigem revisão coordenada com o contrato do ERP e com as APIs de tributação.
+O Oracle calcula preços, tributos e sobra da cotação. O navegador calcula o rateio de frete e envia os valores ao Oracle. Mudanças em regras fiscais exigem revisão coordenada com o contrato do ERP e com a API de tributação.
 
 ## 11. Pontos de atenção arquiteturais
 

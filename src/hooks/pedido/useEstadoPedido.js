@@ -103,7 +103,6 @@ export function useEstadoPedido(idRota) {
     const [obsEditando, setObsEditando] = useState(null);
     const [ordemCompra, setOrdemCompra] = useState('');
     const [menuSelecaoItensOpen, setMenuSelecaoItensOpen] = useState(null);
-    const [valorListaEmEdicao, setValorListaEmEdicao] = useState(null);
     const [ordenacaoItens, setOrdenacaoItens] = useState({ coluna: null, direcao: null });
     const [openLovUnidadesPedido, setOpenLovUnidadesPedido] = useState(false);
     const [ultimasComprasClienteMap, setUltimasComprasClienteMap] = useState({});
@@ -257,8 +256,6 @@ export function useEstadoPedido(idRota) {
         setOrdemCompra,
         menuSelecaoItensOpen,
         setMenuSelecaoItensOpen,
-        valorListaEmEdicao,
-        setValorListaEmEdicao,
         ordenacaoItens,
         setOrdenacaoItens,
         openLovUnidadesPedido,

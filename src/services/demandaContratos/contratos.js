@@ -28,8 +28,12 @@ function consultarSituacao(situacao, codigo) {
     });
 }
 
+export function carregarContratosFechadosDaCarteira() {
+    return consultarSituacao(37);
+}
+
 export async function carregarVisaoGeral() {
-    const resultados = await Promise.allSettled([consultarSituacao(37), consultarSituacao(14)]);
+    const resultados = await Promise.allSettled([carregarContratosFechadosDaCarteira(), consultarSituacao(14)]);
     return {
         contratos: resultados[0].status === 'fulfilled' ? resultados[0].value : null,
         reservas: resultados[1].status === 'fulfilled' ? resultados[1].value : null,

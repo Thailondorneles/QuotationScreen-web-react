@@ -1,5 +1,5 @@
 .demanda-cabecalho { padding-bottom: 0; }
-.demanda-abas { display: flex; border-bottom: 1px solid #ddd; }
+.demanda-abas { display: flex; flex-wrap: wrap; border-bottom: 1px solid #ddd; }
 .demanda-abas button { padding: 10px 18px; background: transparent; border: 0; border-bottom: 3px solid transparent; color: #555; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .demanda-abas button[aria-current="page"] { border-bottom-color: var(--ambiente-cor, #2e7d32); color: var(--ambiente-cor, #2e7d32); }
 .demanda-abas button:focus-visible { outline: 2px solid var(--ambiente-cor, #2e7d32); outline-offset: -2px; }
@@ -169,9 +169,113 @@
 .demanda-subabas { display: flex; gap: 12px; }
 .demanda-subabas button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 12px 8px; cursor: pointer; color: #555; font: inherit; }
 .demanda-subabas button[aria-current="page"] { border-color: var(--ambiente-cor, #2e7d32); color: var(--ambiente-cor, #2e7d32); font-weight: bold; }
+.demanda-subaba-contagem { display: inline-block; margin-left: 6px; padding: 2px 6px; border-radius: 10px; background: var(--ambiente-clara, #e9f4e8); color: var(--ambiente-cor, #2e7d32); font-size: 11px; font-weight: 600; }
 .demanda-consulta-filtros { display: flex; flex-wrap: wrap; gap: 18px; align-items: end; margin-bottom: 24px; }
 .demanda-consulta-filtros label { display: flex; flex: 1; min-width: 180px; flex-direction: column; gap: 8px; color: #555; font-size: 13px; }
 .demanda-consulta-filtros input, .demanda-consulta-filtros select { padding: 12px; background: #f3f4f6; border: 0; border-bottom: 1px solid #b6c3d1; font: inherit; }
+.demanda-negociacoes-unidade label { flex: 0 1 280px; }
+.demanda-negociacoes-filtros { margin: 20px 0 16px; }
+.demanda-negociacoes-filtros label { flex: 1 1 180px; }
+.demanda-negociacoes-filtros label:nth-child(2) { flex-grow: 1.4; }
+.demanda-negociacoes-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+.demanda-negociacoes-aviso p { margin: 0; }
+.demanda-negociacoes-tabela.demanda-negociacoes-clientes { min-width: 1080px; }
+.demanda-negociacoes-tabela.demanda-negociacoes-anotacoes { min-width: 980px; }
+.demanda-negociacoes-tabela.demanda-negociacoes-clientes td:nth-child(2) { width: 20%; }
+.demanda-negociacoes-tabela.demanda-negociacoes-anotacoes td:nth-child(2) { width: auto; }
+.demanda-negociacoes-tabela.demanda-negociacoes-clientes :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(7), :nth-child(9)),
+.demanda-negociacoes-tabela.demanda-negociacoes-anotacoes :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(7), :nth-child(8)) { text-align: left; }
+.demanda-negociacoes-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+.demanda-negociacoes-contratos { margin: 16px 0; }
+.demanda-negociacoes-contratos h3 { margin: 0 0 8px; font-size: 15px; }
+.demanda-negociacoes-contratos h3 small { font-weight: normal; }
+.demanda-negociacoes-contratos-lista { max-height: 196px; overflow: auto; }
+.demanda-negociacoes-contratos-lista .demanda-tabela { min-width: 380px; }
+.demanda-negociacoes-contratos-lista th { position: sticky; top: 0; }
+.demanda-andamento-unidade { padding-top: 16px; margin-bottom: 0; }
+.demanda-andamento-unidade label { flex-direction: row; align-items: center; }
+.demanda-andamento-unidade select { flex: 1; min-width: 0; }
+.demanda-andamento-descricao { margin: 0 0 18px; line-height: 1.5; }
+.demanda-andamento-periodo { margin-bottom: 14px; }
+.demanda-andamento-periodo label { flex: 0 0 190px; }
+.demanda-funil { padding: 14px; background: #f8faf9; border: 1px solid #dbe5de; border-radius: 10px; }
+.demanda-funil h3, .demanda-andamento-lista-topo h3 { margin: 0; font-size: 15px; color: #26362d; }
+.demanda-funil-etapa { display: grid; grid-template-columns: 120px minmax(0, 1fr) 18px repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; margin-top: 10px; }
+.demanda-funil-etapa h4 { align-self: center; margin: 0; font-size: 13px; color: #26362d; }
+.demanda-funil-seta { grid-column: 3; grid-row: 1; align-self: center; text-align: center; color: #52665c; }
+.demanda-funil-aberto { --situacao-fundo: #fff4e5; --situacao-borda: #eac18e; --situacao-texto: #913f06; }
+.demanda-funil-fechado { --situacao-fundo: #e8f5ee; --situacao-borda: #a1cfb5; --situacao-texto: #14633e; }
+.demanda-funil-perdido { --situacao-fundo: #fdecec; --situacao-borda: #edb8b5; --situacao-texto: #a02329; }
+.demanda-funil-cartao { display: flex; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; padding: 10px 12px; border: 1px solid var(--situacao-borda, #dbe5de); border-radius: 9px; background: var(--situacao-fundo, #fff); color: #26362d; text-align: left; font: inherit; }
+.demanda-funil-cartao strong { color: var(--situacao-texto, #26362d); font-size: 21px; line-height: 1; font-variant-numeric: tabular-nums; }
+.demanda-funil-cartao span { font-size: 12px; font-weight: 600; }
+.demanda-funil-cartao small { font-size: 11px; color: #52635b; }
+button.demanda-funil-cartao { cursor: pointer; }
+button.demanda-funil-cartao:hover:not(:disabled) { border-color: var(--situacao-texto); }
+.demanda-funil-cartao[aria-pressed="true"], .demanda-funil-cartao:focus-visible { outline: 2px solid var(--ambiente-cor, #2e7d32); outline-offset: 1px; }
+.demanda-andamento-lista-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 16px 0 10px; }
+.demanda-andamento-lista-topo .demanda-consulta-filtros { margin: 0 0 0 auto; }
+.demanda-andamento-lista-topo .demanda-painel-cliente { font-size: 12px; text-decoration: underline; }
+.demanda-andamento-rolagem { border: 1px solid #dbe5de; border-radius: 8px; max-height: 460px; overflow: auto; }
+.demanda-andamento-tabela.demanda-tabela { min-width: 865px; table-layout: auto; }
+.demanda-andamento-tabela th { position: sticky; top: 0; z-index: 1; }
+.demanda-andamento-tabela :is(th, td) { text-align: left; padding: 8px; }
+.demanda-andamento-tabela :is(th, td):nth-child(-n+2) { white-space: nowrap; }
+.demanda-andamento-tabela td:nth-child(3) { min-width: 155px; }
+.demanda-andamento-tabela td:nth-child(6) { min-width: 140px; }
+.demanda-andamento-tabela td:last-child { width: 140px; }
+.demanda-andamento-tabela small { display: block; margin-top: 2px; color: #52635b; }
+.demanda-andamento-situacao { display: inline-block; padding: 3px 6px; border-radius: 4px; background: var(--situacao-fundo); color: var(--situacao-texto); font-size: 11px; font-weight: 600; }
+.demanda-andamento-prazo { color: var(--situacao-texto); }
+.demanda-andamento-tabela .btn-adicionar { min-width: 0; padding: 0 10px; white-space: nowrap; }
+.demanda-andamento-tabela :disabled, .demanda-funil-cartao:disabled { cursor: wait; opacity: .65; }
+.demanda-andamento-edicao { display: flex; flex-wrap: wrap; gap: 6px; width: 155px; }
+.demanda-andamento-edicao select { width: 100%; padding: 5px 0; font: inherit; }
+.demanda-andamento-mensagem { margin: 0 0 8px; color: #14633e; }
+.demanda-andamento-prazos { margin-top: 8px; font-size: 12px; }
+.demanda-andamento-vazio { margin: 0; padding: 16px; border: 1px solid #dbe5de; border-radius: 8px; }
+@media (max-width: 900px) {
+    .demanda-funil-etapa { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .demanda-funil-etapa h4 { grid-column: 1 / -1; }
+    .demanda-funil-seta { display: none; }
+}
+.demanda-propostas-unidade { padding-top: 16px; margin-bottom: 0; }
+.demanda-propostas-unidade label { flex-direction: row; align-items: center; }
+.demanda-propostas-unidade select { flex: 1; min-width: 0; }
+.demanda-propostas-descricao { margin: 0 0 16px; line-height: 1.5; }
+.demanda-propostas-busca { margin-bottom: 14px; }
+.demanda-propostas-busca label { flex: 0 1 280px; }
+.demanda-propostas-relatorio { display: grid; gap: 4px; padding: 10px 14px; border: 1px solid #dbe5de; border-radius: 8px; background: #f8faf9; color: #26362d; font-size: 13px; }
+.demanda-propostas-relatorio p { margin: 0; }
+.demanda-propostas-relatorio small { font-size: 12px; }
+.demanda-propostas-relatorio-antigo { border-color: #eac18e; background: #fff4e5; color: #765019; }
+.demanda-propostas-indicadores { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0; border: 1px solid #dbe5de; border-radius: 8px; background: #f8faf9; }
+.demanda-propostas-indicadores > div { padding: 12px 14px; gap: 4px; }
+.demanda-propostas-rolagem { border: 1px solid #dbe5de; border-radius: 8px; max-height: 580px; overflow: auto; }
+.demanda-propostas-tabela, .demanda-propostas-itens { width: 100%; border-collapse: collapse; color: #333; font-size: 12px; }
+.demanda-propostas-tabela { min-width: 885px; }
+.demanda-propostas-tabela :is(th, td) { padding: 8px 10px; border-bottom: 1px solid #e3ebe6; text-align: left; }
+.demanda-propostas-tabela > thead th { position: sticky; top: 0; z-index: 1; color: #fff; background: var(--ambiente-cor, #2e7d32); }
+.demanda-propostas-linha { cursor: pointer; }
+.demanda-propostas-linha:hover { background: var(--ambiente-clara, #eef5eb); }
+.demanda-propostas-tabela > tbody > tr:last-child > td { border-bottom: 0; }
+.demanda-propostas-tabela .demanda-propostas-cliente { width: 27%; overflow-wrap: anywhere; }
+.demanda-propostas-tabela .demanda-propostas-sem-resultados { padding: 14px; }
+.demanda-propostas-sem-resultados p, .demanda-propostas-sem-resultados .demanda-negociacoes-aviso { margin: 0; }
+.demanda-propostas-tabela td small { color: #596861; font-variant-numeric: tabular-nums; }
+.demanda-propostas-tabela .demanda-propostas-numero { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.demanda-propostas-tabela .demanda-pedido-expandir { white-space: nowrap; }
+.demanda-propostas-atraso { color: #a02329; }
+.demanda-propostas-detalhe { background: var(--ambiente-clara, #eef5eb); }
+.demanda-propostas-detalhe > td { padding: 0 8px 8px; }
+.demanda-propostas-itens { border: 1px solid #dbe5de; background: #fff; }
+.demanda-propostas-itens thead { background: #f0f4f1; }
+.demanda-propostas-itens :is(th, td) { padding: 6px 8px; }
+.demanda-propostas-legenda { margin-top: 8px; font-size: 12px; }
+@media (max-width: 540px) {
+    .demanda-propostas-indicadores { grid-template-columns: 1fr; }
+    .demanda-propostas-indicadores > div { border-right: 0; border-bottom: 1px solid #dbe5de; }
+}
 .demanda-consulta-titulo { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .demanda-consulta-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
 .demanda-consulta-chips button { padding: 9px 14px; border: 1px solid #ccd9ca; border-radius: 18px; background: white; color: #444; cursor: pointer; }

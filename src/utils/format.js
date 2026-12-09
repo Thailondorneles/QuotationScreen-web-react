@@ -6,9 +6,9 @@ export const format = {
     currency: 'BRL'
   }),
 
-  percentual: v => `${Number(v || 0).toLocaleString('pt-BR', {
+  percentual: (v, maximoCasas = 2) => `${Number(v || 0).toLocaleString('pt-BR', {
     minimumFractionDigits: 2,
-    maximumFractionDigits: 2
+    maximumFractionDigits: maximoCasas
   })}%`,
 
   peso: v => `${Number(v || 0).toLocaleString('pt-BR', {

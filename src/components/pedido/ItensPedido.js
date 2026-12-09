@@ -1,5 +1,5 @@
 import { formatarPrazoFrete } from '../../utils/prazoFrete';
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { parametros } from "../../config/parametrosAplicacao";
 import { NotasItemCliente } from "../NotasItemCliente";
 import LotesDisponiveisItem from "../LotesDisponiveisItem";
@@ -11,7 +11,38 @@ import { format } from "../../utils/format.js";
 import { maskMoneyBR, formatarMilharesBR } from "../../utils/maskMoney.js";
 import LoadingOverlay from "../LoadingOverlay.js";
 
+const MOTIVOS_IVA = {
+    SEM_TRIBUTACAO: 'Item sem tributação',
+    QUANTIDADE_OU_PRECO_ZERO: 'Quantidade ou preço zerado',
+    INDICADORES_IVA_INCOMPLETOS: 'Indicadores fiscais incompletos',
+    ALIQUOTAS_IVA_INCOMPLETAS: 'Alíquotas de IVA incompletas',
+    ALIQUOTAS_INVALIDAS: 'Alíquotas de IVA inválidas',
+    IVA_SEM_CONVERGENCIA_CENTAVOS: 'O Oracle não concluiu o arredondamento do IVA'
+};
+
+function composicoesOracle({ componentesBases: c, tributos, totalIva }) {
+    if (!c) return [];
+    const frete = 'Frete cobrado';
+    const base = (nome, componentes) => ({ nome, componentes: componentes.filter(item => item.valor != null && (item.tipo === 'base' || item.valor !== 0)) });
+    const parcela = (nome, valor, tipo = 'soma') => ({ nome, valor, tipo });
+    const venda = parcela('Venda', c.venda, 'base');
+    const substituicao = [parcela(frete, c.freteSubstituicao), parcela('IPI', c.ipiSubstituicao)];
+    const origemSt = { LISTA_ST: 'Lista de ST', LISTA_ORIGINAL: 'Lista original', INDICE: 'Venda ajustada pelo índice', VENDA: 'Venda' };
+    return [
+        base('ICMS', [venda, parcela(frete, c.freteIcms), parcela('IPI', c.ipiIcms), parcela('IBS/CBS', c.ivaIcms)]),
+        base('IPI', [venda, parcela(frete, c.freteIpi)]),
+        base('PIS/Cofins', [venda, parcela(frete, c.fretePisCofins), parcela('IPI', c.ipiPisCofins), parcela('ICMS', c.icmsAbatidoPisCofins, 'abate')]),
+        totalIva != null && base('IBS/CBS', [venda, parcela(frete, c.freteIva), parcela('ICMS', c.icmsAbatidoIva, 'abate'),
+            parcela('PIS', c.pisAbatidoIva, 'abate'), parcela('Cofins', c.cofinsAbatidoIva, 'abate')]),
+        c.origemBaseSt && base('ST', [parcela(origemSt[c.origemBaseSt] || c.origemBaseSt, c.baseStInicial, 'base'), ...substituicao]),
+        !c.origemBaseSt && tributos.difal.baseCalculo > 0 && base('DIFAL', [venda, ...substituicao])
+    ].filter(Boolean);
+}
+
 export function ItensPedido({
+    seqEmSimulacao,
+    statusTributacao,
+    erroTributacao,
     loading,
     loadingDadosCliente,
     setImportacaoAberta,
@@ -36,10 +67,7 @@ export function ItensPedido({
     handleQuantidadeChange,
     validarMultiplo,
     navegarCamposItens,
-    valorListaEmEdicao,
-    setValorListaEmEdicao,
-    handleValorListaChange,
-    validarValorListaPromocional,
+    aplicarPrecoUnitario,
     handleSobraPercentualChange,
     aplicarSobraPercentual,
     cliente,
@@ -66,6 +94,7 @@ export function ItensPedido({
     formatarDataHistoricoCliente
 }) {
     const tabelasRef = useRef(null);
+    const [edicaoPreco, setEdicaoPreco] = useState(null);
 
     useLayoutEffect(() => {
         const layout = tabelasRef.current;
@@ -117,31 +146,42 @@ export function ItensPedido({
         );
     }
 
+    const recalculando = seqEmSimulacao != null || statusTributacao === 'calculando';
+    const situacaoCalculo = recalculando ? 'Recalculando…' : statusTributacao === 'erro' ? 'Falha no cálculo' : 'Pendente';
+    const moedaCalculada = valor => valor == null ? situacaoCalculo : format.moeda(valor);
+    const percentualCalculado = (valor, casas) => valor == null ? '—' : format.percentual(valor, casas);
+
     function renderTotaisUnidade(unidade) {
-        const totais = totaisPorUnidade[unidade];
-        const percentualFrete = totais.valorVenda > 0
-            ? (totais.frete / totais.valorVenda) * 100
-            : 0;
-        const percentualSobra = totais.valorVenda > 0
-            ? (totais.sobra / totais.valorVenda) * 100
-            : 0;
+        const possuiItensSelecionados = itensPedido.some(item => item.selecionado && Number(item.unidade) === unidade);
+        const totais = totaisPorUnidade[unidade] || (possuiItensSelecionados
+            ? {} : { valorVendaTotal: 0, freteCustoRateado: 0, sobraReal: 0, sobraPercentual: 0, fretePercentual: 0, freteCobradoNaNota: 0 });
+        const { totalComIva, fretePercentual, sobraPercentual } = totais;
         const freteFoiCotado = Boolean(freteSelecionado[unidade]);
 
         return (
             <div className="unidade-totais" aria-label={`Totais da unidade ${unidade}`}>
                 <div className="pedido-total-card pedido-total-venda">
                     <span className="pedido-total-label">Valor total</span>
-                    <strong>{format.moeda(totais.valorVenda)}</strong>
+                    <strong>{moedaCalculada(totais.valorVendaTotal)}</strong>
+                    {possuiItensSelecionados && (
+                        <>
+                            {totais.totalIva != null && <small>IVA {format.moeda(totais.totalIva)}</small>}
+                            <span className="pedido-total-label pedido-total-label-iva">Total + IVA</span>
+                            <strong className={totalComIva == null ? 'pedido-total-pendente' : undefined}>
+                                {moedaCalculada(totalComIva)}
+                            </strong>
+                        </>
+                    )}
                 </div>
                 <div className="pedido-total-card pedido-total-frete">
                     <span className="pedido-total-label">Frete</span>
-                    {opcaoFrete === 'COBRAR_NF' && <small>Cobrar do cliente: {format.moeda(cobrancaCalculada.porUnidade[unidade] || 0)}</small>}
+                    {opcaoFrete === 'COBRAR_NF' && <small>Cobrar do cliente: {moedaCalculada(totais.freteCobradoNaNota)}</small>}
                     {freteFoiCotado ? (
                         <>
                             <div className="frete-valor-row">
                                 {!cobrancaCalculada.valorFixo && <div className="frete-valor">
-                                    <strong>{format.percentual(percentualFrete)}</strong>
-                                    <small>{format.moeda(totais.frete)}</small>
+                                    <strong>{percentualCalculado(fretePercentual)}</strong>
+                                    <small>{moedaCalculada(totais.freteCustoRateado)}</small>
                                 </div>}
                                 <div className="lov-info-wrap frete-info-inline">
                                     <span className="lov-info-icon">i</span>
@@ -176,66 +216,58 @@ export function ItensPedido({
                         <strong className="pedido-total-pendente">Não cotado</strong>
                     )}
                 </div>
-                <div className={`pedido-total-card ${totais.sobra >= 0 ? 'pedido-total-sobra-positiva' : 'pedido-total-sobra-negativa'}`}>
+                <div className={`pedido-total-card ${totais.sobraReal == null ? '' : totais.sobraReal >= 0 ? 'pedido-total-sobra-positiva' : 'pedido-total-sobra-negativa'}`}>
                     <span className="pedido-total-label">Sobra</span>
-                    <strong>{format.percentual(percentualSobra)}</strong>
-                    <small>{format.moeda(totais.sobra)}</small>
+                    <strong>{percentualCalculado(sobraPercentual)}</strong>
+                    <small>{moedaCalculada(totais.sobraReal)}</small>
                 </div>
             </div>
         );
     }
 
-    function renderInfoItem(item, valores) {
+    function renderInfoItem(item, valores = {}) {
         if (!item) return '-';
 
         const freteItem = freteSelecionado[item.unidade];
         const possuiAcordo = itemPossuiAcordo(item);
         const possuiUltimaCompra = itemPossuiUltimaCompra(item);
-        const imp = item.impostos || {};
-        const componente = (nome, tipo = 'soma') => ({ nome, tipo });
-        const componentesAtivos = (...entradas) => entradas.filter(Boolean);
-        const composicoesBases = [
-            { nome: 'ICMS', componentes: componentesAtivos(
-                componente('Venda', 'base'),
-                opcaoFrete === 'COBRAR_NF' && Number(imp.indIcmsFreteSoma) === 1 && componente('Frete'),
-                Number(imp.indIcmsIpiSoma) === 1 && componente('IPI'),
-                Number(imp.indIcmsPisSoma) === 1 && componente('PIS'),
-                Number(imp.indIcmsCofinsSoma) === 1 && componente('COFINS')
-            )},
-            { nome: 'PIS/COFINS', componentes: componentesAtivos(
-                componente('Venda', 'base'),
-                opcaoFrete === 'COBRAR_NF' && Number(imp.indPiscofFreteSoma) === 1 && componente('Frete'),
-                Number(imp.indPiscofIpiSoma) === 1 && componente('IPI'),
-                Number(imp.indPiscofIcmsAbate) === 1 && componente('ICMS', 'abate')
-            )},
-            { nome: 'IPI', componentes: componentesAtivos(
-                componente('Venda', 'base'),
-                opcaoFrete === 'COBRAR_NF' && Number(imp.indIpiFreteSoma) === 1 && componente('Frete')
-            )},
-            Number(imp.indSubsMercadoria) === 1 && imp.difal?.toUpperCase().includes('DIF') && {
-                nome: 'DIFAL',
-                componentes: componentesAtivos(
-                    componente(item.baseST ? 'Lista ST' : imp.idxSubsTrib ? 'Venda × índice' : 'Venda', 'base'),
-                    opcaoFrete === 'COBRAR_NF' && Number(imp.indSubsFreteSoma) === 1 && componente('Frete'),
-                    Number(imp.indSubsIpiSoma) === 1 && componente('IPI'),
-                    Number(imp.indSubsPisSoma) === 1 && componente('PIS'),
-                    Number(imp.indSubsCofinsSoma) === 1 && componente('COFINS')
-                )
-            }
-        ].filter(Boolean);
+        const tributos = [
+            ['icms', valores.icmsProvisorio ? 'ICMS provisório' : 'ICMS'],
+            ['difal', 'DIFAL'], ['st', 'ST'], ['pis', 'PIS', 4], ['cofins', 'Cofins', 4],
+            ['cbs', 'CBS', 4], ['ibsUf', 'IBS estadual', 4], ['ibsMun', 'IBS municipal', 4],
+            ['ipi', 'IPI'], ['fcp', 'FCP'], ['icmsDesonerado', 'ICMS deson (Funrural)']
+        ];
+        const composicoesBases = composicoesOracle(valores);
 
         return (
             <div className="info-cell-content">
                 <IoInformationOutline className="icon info-icon" />
                 <div className="tooltip-info">
                     <strong>Detalhes do Item</strong>
-                    <div className="tip-linha"><span className="tip-nome">ICMS:</span><span className="tip-valor">{format.moeda(valores.icms ?? 0)}</span><span className="tip-percent">{format.percentual(item.impostos?.perIcms)}</span></div>
-                    <div className="tip-linha"><span className="tip-nome">DIFAL:</span><span className="tip-valor">{format.moeda(valores.difal ?? 0)}</span><span className="tip-percent">{format.percentual(item.impostos?.perDifal)}</span></div>
-                    <div className="tip-linha"><span className="tip-nome">PIS:</span><span className="tip-valor">{format.moeda(valores.pis ?? 0)}</span><span className="tip-percent">{format.percentual(item.impostos?.perPis)}</span></div>
-                    <div className="tip-linha"><span className="tip-nome">COFINS:</span><span className="tip-valor">{format.moeda(valores.cofins ?? 0)}</span><span className="tip-percent">{format.percentual(item.impostos?.perCofins)}</span></div>
-                    <div className="tip-linha"><span className="tip-nome">IPI:</span><span className="tip-valor">{format.moeda(valores.ipi ?? 0)}</span><span className="tip-percent">{format.percentual(item.impostos?.perIpi)}</span></div>
-                    <div className="tip-linha"><span className="tip-nome">FCP:</span><span className="tip-valor">{format.moeda(valores.fcp ?? 0)}</span><span className="tip-percent">{format.percentual(item.impostos?.perFcp)}</span></div>
-                    <div className="tip-linha"><span className="tip-nome">ICMS deson (Funrural):</span><span className="tip-valor">{format.moeda(valores.valorFunrural ?? 0)}</span><span className="tip-percent">{format.percentual(item.impostos?.perFunrural)}</span></div>
+                    {valores.motivoIvaPendente && <div className="tip-linha">
+                        <span className="tip-nome">IVA pendente</span>
+                        <span className="tip-valor">{MOTIVOS_IVA[valores.motivoIvaPendente] || valores.motivoIvaPendente}</span>
+                    </div>}
+                    {tributos.map(([chave, nome, casas = 2]) => {
+                        const tributo = valores.tributos?.[chave];
+                        const aliquota = tributo?.aliquotaEfetiva ?? tributo?.aliquotaAplicada;
+                        const nominal = tributo?.aliquotaNominal;
+                        const base = tributo?.baseCalculo;
+                        return (
+                            <div className="tip-linha" key={chave}>
+                                <span className="tip-nome" title={base != null ? `Base de cálculo ${format.moeda(base)}` : undefined}>{nome}:</span>
+                                <span className="tip-valor">{moedaCalculada(tributo?.valor)}</span>
+                                <span className="tip-percent" title={nominal != null ? 'Alíquota efetiva' : undefined}>
+                                    {percentualCalculado(aliquota, casas)}
+                                    {nominal != null && nominal !== aliquota && <small> ({format.percentual(nominal, casas)} nominal)</small>}
+                                </span>
+                            </div>
+                        );
+                    })}
+                    <div className="tip-linha"><span className="tip-nome">Base IBS/CBS:</span><span className="tip-valor">{moedaCalculada(valores.tributos?.cbs?.baseCalculo)}</span></div>
+                    <div className="tip-linha"><span className="tip-nome">Valor total:</span><span className="tip-valor">{moedaCalculada(valores.valorVendaTotal)}</span></div>
+                    <div className="tip-linha"><span className="tip-nome">IVA (IBS + CBS):</span><span className="tip-valor">{moedaCalculada(valores.totalIva)}</span></div>
+                    <div className="tip-linha"><strong className="tip-nome">Total + IVA:</strong><strong className="tip-valor">{moedaCalculada(valores.totalComIva)}</strong></div>
                     <details className="tip-bases">
                         <summary className="tip-bases-titulo">Composição das bases</summary>
                         <div className="tip-bases-conteudo">
@@ -246,6 +278,7 @@ export function ItensPedido({
                                         {base.componentes.map((itemBase, index) => (
                                             <span className={`tip-base-chip tip-base-chip-${itemBase.tipo}`} key={`${itemBase.nome}-${index}`}>
                                                 {itemBase.tipo === 'soma' ? '+ ' : itemBase.tipo === 'abate' ? '− ' : ''}{itemBase.nome}
+                                                {itemBase.valor != null && ` ${format.moeda(itemBase.valor)}`}
                                             </span>
                                         ))}
                                     </div>
@@ -253,10 +286,10 @@ export function ItensPedido({
                             ))}
                         </div>
                     </details>
-                    <div className="tip-linha"><span className="tip-nome">Frete rateado:</span><span className="tip-valor">{format.moeda(item.valorFrete ?? 0)}</span></div>
-                    <div className="tip-linha"><span className="tip-nome">Sobra:</span><span className="tip-valor">{format.moeda(valores.sobraReal ?? 0)}</span></div>
+                    <div className="tip-linha"><span className="tip-nome">Frete rateado:</span><span className="tip-valor">{moedaCalculada(valores.freteCustoRateado)}</span></div>
+                    <div className="tip-linha"><span className="tip-nome">Sobra:</span><span className="tip-valor">{moedaCalculada(valores.sobraReal)}</span></div>
                     <div className="tip-linha"><span className="tip-nome">Transportadora:</span><span className="tip-valor">{freteItem?.nome || '-'}</span></div>
-                    <div className="tip-linha"><span className="tip-nome">Frete cobrado:</span><span className="tip-valor">{format.moeda(cobrancaCalculada.porItem[item.seq] || 0)}</span></div>
+                    <div className="tip-linha"><span className="tip-nome">Frete cobrado:</span><span className="tip-valor">{moedaCalculada(valores.freteCobradoNaNota)}</span></div>
                     <div className="tip-linha"><span className="tip-nome">Prazo:</span><span className="tip-valor">{formatarPrazoFrete(freteItem)}</span></div>
                     <div className="tip-linha"><span className="tip-nome">Última compra:</span><span className="tip-valor">{formatarDataUltimaCompraItem(item)}</span></div>
                     <div className="tip-linha"><span className="tip-nome">Ticket médio:</span><span className="tip-valor">{item.ticktMedio != null ? format.moeda(item.ticktMedio) : '-'}</span></div>
@@ -300,6 +333,10 @@ export function ItensPedido({
                     </button>
                     </div>
                 </div>
+                {recalculando && <small role="status" className="pedido-total-pendente">
+                    {seqEmSimulacao != null ? 'Recalculando a sobra…' : 'Recalculando preços e impostos…'}
+                </small>}
+                {erroTributacao && <small role="alert">{erroTributacao}</small>}
                 {importacaoAberta && <ModalImportarItens onClose={() => setImportacaoAberta(false)} onImportar={importarItensExcel} />}
                 <div className="itens-table-wrapper">
                     <div className="tabelas-itens-layout" ref={tabelasRef}>
@@ -384,7 +421,7 @@ export function ItensPedido({
                                     </div>
                                 </div>
                                 <table className="itens-grid itens-grid-unidade">
-                                    <thead><tr><th>Enviar</th><th>Qtd.</th><th>Estoque</th><th>Vlr Lista</th><th>Vlr Total</th><th>Sobra %</th><th>Info</th></tr></thead>
+                                    <thead><tr><th>Enviar</th><th>Qtd.</th><th>Estoque</th><th>Preço negociado</th><th>Vlr Total</th><th>Sobra %</th><th>Info</th></tr></thead>
                                     <tbody>
                                         {itensAgrupadosOrdenados.map(grupo => {
                                             const item = grupo[config.unidade];
@@ -392,7 +429,14 @@ export function ItensPedido({
                                             const possuiPrecoBloqueado = item && itemPossuiPrecoListaBloqueado(item);
                                             const possuiUltimaCompra = item && itemPossuiUltimaCompra(item) && !possuiAcordo && !possuiPrecoBloqueado;
                                             if (!item) return <tr key={grupo.grupoId}><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>;
-                                            const valores = calcularValoresItem(item);
+                                            const simulandoItem = seqEmSimulacao === item.seq;
+                                            const resultado = calcularValoresItem(item);
+                                            const valores = simulandoItem ? undefined : resultado;
+                                            const precoEfetivo = resultado?.precoUnitarioNegociado;
+                                            const precoInformado = item.valorLista === '' ? item.precoOracle : item.valorLista ?? item.precoOracle;
+                                            const precoExibido = edicaoPreco?.seq === item.seq
+                                                ? edicaoPreco.valor
+                                                : formatarMilharesBR(precoEfetivo ?? precoInformado);
                                             const semTributacao = itemSemTributacao(item);
                                             const loteProximo = lotesProximosMap[String(item.cod_item)];
                                             const classeLinha = getClasseLinhaItem({ loteProximo, semTributacao, possuiPrecoBloqueado, possuiAcordo, possuiUltimaCompra });
@@ -401,8 +445,40 @@ export function ItensPedido({
                                                     <td><input type="checkbox" checked={Boolean(item.selecionado)} disabled={semTributacao} title={semTributacao ? 'Item sem tributação: envio ao ERP bloqueado' : undefined} onChange={(e) => handleCheckboxChange(item.seq, e.target.checked)} aria-label={`Enviar item ${item.cod_item} pela unidade ${item.unidade}`} /></td>
                                                     <td><input className="item-table-input" data-field="quantidade-unidade" data-unidade={item.unidade} data-seq={item.seq} value={item.quantidade} disabled={!item.selecionado || semTributacao} onChange={(e) => handleQuantidadeChange(item.seq, e.target.value)} onBlur={() => validarMultiplo(item.seq)} onKeyDown={navegarCamposItens} /></td>
                                                     <td>{item.estoque}</td>
-                                                    <td><input className="item-table-input item-table-money" data-field="valor-lista" data-unidade={item.unidade} data-seq={item.seq} value={valorListaEmEdicao === item.seq ? item.valorLista : formatarMilharesBR(item.valorLista)} disabled={item.precoListaBloqueado} title={item.precoListaBloqueado ? 'Preço bloqueado por contrato' : item.precoListaPromocional ? 'Preço promocional: permitido somente aumentar' : undefined} onFocus={e => { setValorListaEmEdicao(item.seq); e.target.select(); }} onChange={(e) => handleValorListaChange(item.seq, maskMoneyBR(e.target.value, 4))} onBlur={() => { setValorListaEmEdicao(null); validarValorListaPromocional(item.seq); }} onKeyDown={navegarCamposItens} /></td>
-                                                    <td>{format.moeda(valores.valorVendaTotal ?? 0)}</td>
+                                                    <td>
+                                                        <input
+                                                            className="item-table-input item-table-money"
+                                                            data-field="valor-lista"
+                                                            data-unidade={item.unidade}
+                                                            data-seq={item.seq}
+                                                            value={precoExibido}
+                                                            disabled={item.precoListaBloqueado || item.aguardandoListaPreco}
+                                                            title={item.precoListaBloqueado ? 'Preço bloqueado por contrato' : item.precoListaPromocional ? 'Preço promocional: permitido somente aumentar' : undefined}
+                                                            aria-label={`Preço negociado do item ${item.cod_item} na unidade ${item.unidade}`}
+                                                            onFocus={evento => {
+                                                                const valor = String(precoEfetivo ?? precoInformado ?? '').replace('.', ',');
+                                                                setEdicaoPreco({ seq: item.seq, valor, alterado: false });
+                                                                evento.target.select();
+                                                            }}
+                                                            onChange={evento => setEdicaoPreco({
+                                                                seq: item.seq, valor: maskMoneyBR(evento.target.value, 4), alterado: true
+                                                            })}
+                                                            onBlur={() => {
+                                                                if (edicaoPreco?.seq === item.seq && edicaoPreco.alterado) {
+                                                                    aplicarPrecoUnitario(item.seq, edicaoPreco.valor);
+                                                                }
+                                                                setEdicaoPreco(null);
+                                                            }}
+                                                            onKeyDown={navegarCamposItens}
+                                                        />
+                                                    </td>
+                                                    <td>
+                                                        {moedaCalculada(valores?.valorVendaTotal)}
+                                                        <span className="item-total-com-iva">
+                                                            <small>Total + IVA</small>
+                                                            <strong>{moedaCalculada(valores?.totalComIva)}</strong>
+                                                        </span>
+                                                    </td>
                                                     <td>
                                                         <input
                                                             type="text"
@@ -411,14 +487,15 @@ export function ItensPedido({
                                                             data-field="sobra-percentual"
                                                             data-unidade={item.unidade}
                                                             data-seq={item.seq}
-                                                            value={item.sobraDesejada ?? Number(valores.sobraPercentual ?? 0).toFixed(2)}
-                                                            disabled={item.precoListaBloqueado}
+                                                            value={simulandoItem ? '' : (item.sobraDesejada ?? valores?.sobraPercentual?.toFixed(2) ?? '')}
+                                                            placeholder={valores?.sobraPercentual == null ? situacaoCalculo : undefined}
+                                                            disabled={item.precoListaBloqueado || item.aguardandoListaPreco || simulandoItem}
                                                             title={item.precoListaBloqueado ? 'Sobra bloqueada por contrato' : item.precoListaPromocional ? 'O preço resultante não pode ser menor que o promocional' : undefined}
                                                             onFocus={e => e.target.select()}
                                                             onChange={e => handleSobraPercentualChange(item.seq, e.target.value)}
                                                             onBlur={e => aplicarSobraPercentual(item, e.target.value)}
                                                             onKeyDown={navegarCamposItens}
-                                                            style={{ color: valores.sobraReal >= 0 ? 'green' : 'red', fontWeight: 'bold' }}
+                                                            style={{ color: valores?.sobraReal == null ? undefined : valores.sobraReal >= 0 ? 'green' : 'red', fontWeight: 'bold' }}
                                                             aria-label={`Sobra percentual do item ${item.cod_item} na unidade ${item.unidade}`}
                                                         />
                                                     </td>

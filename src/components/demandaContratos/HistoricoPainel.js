@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FaPlus, FaSpinner, FaTimes } from 'react-icons/fa';
-import { andamentosPorTipo, dataIso, formatarDataPainel, formatarHorasPainel, tiposAtividade } from '../../domain/demandaContratos/meuPainel';
+import { andamentoAtual, andamentosPorTipo, dataIso, formatarDataPainel, formatarHorasPainel, tiposAtividade } from '../../domain/demandaContratos/meuPainel';
 
-const ultimoAndamento = atividade => atividade.transicoes.at(-1)?.status || '';
 const nomeAndamento = (tipo, andamento) => andamentosPorTipo[tipo]?.find(([codigo]) => codigo === andamento)?.[1];
 
 function iniciarFormulario(atividade, unidade) {
@@ -10,7 +9,7 @@ function iniciarFormulario(atividade, unidade) {
         data: atividade?.data || dataIso(),
         unidade: atividade?.unidade ?? unidade,
         tipo: atividade?.tipo || 'VISITA',
-        andamento: atividade ? ultimoAndamento(atividade) : '',
+        andamento: atividade ? andamentoAtual(atividade) : '',
         horas: atividade?.minutos ? atividade.minutos / 60 : '',
         texto: atividade?.texto || '',
         marcas: atividade?.marcas || []
@@ -23,7 +22,7 @@ function FormularioAtividade({ atividade, unidade, sugestoes, ocupado, salvando 
     const listaMarcas = useId();
     const inputMarca = useRef(null);
     const { tipo, marcas } = formulario;
-    const opcoesAndamento = !atividade && tipo === 'NEGOCIACAO' ? andamentosPorTipo[tipo] : null;
+    const opcoesAndamento = !atividade && andamentosPorTipo[tipo];
 
     function alterar(campo, valor) {
         setFormulario(anterior => ({ ...anterior, [campo]: valor }));
@@ -44,7 +43,7 @@ function FormularioAtividade({ atividade, unidade, sugestoes, ocupado, salvando 
         evento.preventDefault();
         const texto = formulario.texto.trim();
         const andamento = opcoesAndamento ? formulario.andamento || opcoesAndamento[0][0] : '';
-        const transicoes = atividade?.transicoes || (andamento ? [{ status: andamento, data: formulario.data }] : []);
+        const transicoes = atividade?.transicoes || (andamento ? [{ status: andamento }] : []);
         const salvo = await onSalvar({
             data: formulario.data,
             unidade: formulario.unidade,
@@ -105,7 +104,7 @@ function FormularioAtividade({ atividade, unidade, sugestoes, ocupado, salvando 
 }
 
 export function HistoricoPainel({
-    cliente, representante, unidade, atividades, estadoAtividades, onRecarregarAtividades, onFechar, onRegistrar, onEditar, onExcluir
+    cliente, representante, unidade, atividades, estadoAtividades, onRecarregarAtividades, onFechar, onRegistrar, onEditar, onExcluir, children
 }) {
     const dialogo = useRef(null);
     const [situacao, setSituacao] = useState('');
@@ -120,7 +119,7 @@ export function HistoricoPainel({
     const marcas = [...new Set(atividades.flatMap(atividade => atividade.marcas))].sort();
     const [tipoFiltro, statusFiltro] = situacao.split('|');
     const visiveis = atividades.filter(atividade => (!tipoFiltro || atividade.tipo === tipoFiltro) &&
-        (!statusFiltro || ultimoAndamento(atividade) === statusFiltro) && (!marca || atividade.marcas.includes(marca)))
+        (!statusFiltro || andamentoAtual(atividade) === statusFiltro) && (!marca || atividade.marcas.includes(marca)))
         .sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
     useEffect(() => {
         const elemento = dialogo.current;
@@ -163,6 +162,7 @@ export function HistoricoPainel({
             </div>
             <button type="button" className="btn-recalcular-itens" disabled={ocupado} onClick={onFechar}>Fechar <FaTimes aria-hidden="true" /></button>
         </header>
+        {children}
         {estadoAtividades === 'carregando' && <p role="status">Carregando atividades...</p>}
         {estadoAtividades === 'erro' && <div role="alert">
             <p className="demanda-erro">Não foi possível consultar as atividades no ORDS.</p>
@@ -202,10 +202,11 @@ export function HistoricoPainel({
         {visiveis.map(atividade => {
             const editando = acao?.id === atividade.id && acao.tipo === 'editar';
             const excluindo = acao?.id === atividade.id && acao.tipo === 'excluir';
+            const andamento = nomeAndamento(atividade.tipo, andamentoAtual(atividade));
             return <article className="demanda-painel-registro" key={atividade.id}>
                 <div className="demanda-painel-registro-topo">
                     <strong>{formatarDataPainel(atividade.data)}</strong>
-                    <span>{tiposAtividade[atividade.tipo]}{atividade.transicoes.length > 0 && ` · ${nomeAndamento(atividade.tipo, ultimoAndamento(atividade))}`}</span>
+                    <span>{tiposAtividade[atividade.tipo]}{andamento && ` · ${andamento}`}</span>
                     {atividade.minutos > 0 && <span>{formatarHorasPainel(atividade.minutos)}</span>}
                     {atividade.unidade && <span>Unidade {atividade.unidade}</span>}
                     <div className="demanda-painel-inline">

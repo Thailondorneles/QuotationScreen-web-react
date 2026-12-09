@@ -17,6 +17,8 @@ export const andamentosPorTipo = {
     PROPOSTA: [['APRESENTADO', 'Apresentado'], ...desfechos]
 };
 
+export const andamentoAtual = atividade => atividade.transicoes.at(-1)?.status || andamentosPorTipo[atividade.tipo]?.[0][0] || '';
+
 export function dataIso(data = new Date()) {
     return [data.getFullYear(), String(data.getMonth() + 1).padStart(2, '0'),
         String(data.getDate()).padStart(2, '0')].join('-');

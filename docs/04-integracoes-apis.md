@@ -72,7 +72,7 @@ Todos os caminhos abaixo são relativos a `REACT_APP_UNIMED_API_BASE_URL`.
 | Itens | `GET itensLotes` | Lotes próximos do vencimento | LOV/tela |
 | Itens | `GET itensAcordos/{item}/{cliente}` | Acordos comerciais | LOV/tela |
 | Itens | `GET itensUltimaCompra/{item}/{cliente}` | Última compra específica | Tela |
-| Tributação | `GET impostos/{oper}/{unidade}/{cliente}/{condPgto}/{item}` | Preço e tributação por contexto | LOV/tela |
+| Tributação | `POST calcularTributacao` | Preços e tributos por item, sobra e totais por unidade | LOV/tela/proposta/ERP |
 | Lista | `GET listaPreco/{lista}/{item}` | Promoção, contrato e base ST | Tela |
 | CEP | `GET ceps` | LOV | `LovCep` |
 | CEP | `GET ceps/{filtro}` | Busca por CEP | Tela |
@@ -85,6 +85,18 @@ Todos os caminhos abaixo são relativos a `REACT_APP_UNIMED_API_BASE_URL`.
 | Endereço | `GET psPessoasPadrao/{cliente}` | Endereço padrão | Tela |
 
 Parâmetros comuns de paginação: `offset` e `limit`, normalmente 25.
+
+### Cálculo de preços e tributos no Oracle
+
+A rota `POST /api/unimed/calcularTributacao` usa a sessão da aplicação e encaminha o JSON ao ORDS definido em `UNIMED_API_BASE_URL`. O módulo ORDS de cada ambiente precisa publicar o handler de cálculo.
+
+O React envia as linhas das unidades 201 e 203 juntas, inclusive as desmarcadas. O limite do handler atual é de 500 linhas por chamada. O mapeador associa por `seq`, confere produto, unidade, quantidade e seleção e usa os totais devolvidos pelo Oracle. Ao confirmar um preço ou sair do campo após alterá-lo, a tela indica o recálculo e envia o lote imediatamente. As alterações de quantidade preservam a espera de 400 ms. Respostas de revisões anteriores são descartadas. Um IVA pendente mantém `null`. O envio ao ERP requer resultado definitivo para as unidades escolhidas e a revisão usada na aprovação.
+
+Na seleção de produtos, uma requisição por página consulta os preços originais das duas unidades. A consulta usa quantidade zero e linhas desmarcadas. Os preços recebidos podem ser reutilizados por cinco minutos para o mesmo cliente, operação e condição de pagamento.
+
+O frontend consulta o custo unitário, cota e rateia o frete, determina a parcela cobrada na nota e calcula o percentual de frete quando o Oracle envia `null`. A lista de preços fornece os bloqueios de contrato e promoção. No ajuste pela sobra, a tela estima um preço com os valores anteriores do Oracle e solicita a confirmação fiscal. Após confirmar um candidato dentro da precisão exibida, recalcula a cotação inteira. O proxy encaminha o JSON de sucesso original e traduz erros de negócio com HTTP 200 em HTTP 422.
+
+Para resolver a sobra desejada em uma única operação, o contrato do Oracle pode receber a margem e devolver o preço validado com os totais da cotação. Validar o resultado fiscal também no endpoint de integração do ERP permite aplicar o controle a outros consumidores. Se uma integração exigir todas as casas de `NUMBER` do Oracle, o contrato deve transportar esses campos como decimais em texto. A interface JavaScript usa a precisão de `Number`.
 
 ## 4. Normalização de respostas
 
@@ -113,7 +125,7 @@ Outros serviços normalmente esperam o envelope ORDS:
 | Clientes completos | global | 5 min | Compartilha requisição em andamento |
 | Itens completos da LOV | global | 5 min | Filtro/paginação são locais |
 | Lotes | global | 5 min | Compartilha requisição |
-| Impostos | operação, unidade, cliente, pagamento e item | 5 min | Remove cache se falhar |
+| Preços na seleção de produtos | cliente, operação, pagamento e item, com as duas unidades | 5 min | Guarda preços de respostas bem-sucedidas |
 | Páginas de LOV | componente, filtro, offset e limite | 5 min | Suporte do hook `useLovPagination`; inativo atualmente porque as LOVs não fornecem `cacheKey` |
 | Lista de preço | lista e item | sessão da tela | `useRef(Map)` |
 | Acordos | cliente e item | sessão/módulo | Promessa e resultado |

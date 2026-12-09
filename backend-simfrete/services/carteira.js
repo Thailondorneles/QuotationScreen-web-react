@@ -41,7 +41,8 @@ function criarConsultaCarteira(api) {
 
   async function consultar(recurso, query, representante, somenteCarteira = false) {
     const nome = recurso.replace(/\/{2,}/g, '/').replace(/\/$/, '').toLowerCase();
-    const listagem = nome === 'clientes' || nome === 'demandacontratos';
+    const propostasAguardando = nome === 'propostasaguardandocliente';
+    const listagem = nome === 'clientes' || nome === 'demandacontratos' || propostasAguardando;
     const detalhe = /^(clientes|clientedetalhado|representantescliente)\/([^/]+)$/.exec(nome);
     const vendas = nome === 'notassaida';
     if (!listagem && !detalhe && !vendas) return somenteCarteira ? null : api.get(recurso, { params: query });
@@ -49,6 +50,7 @@ function criarConsultaCarteira(api) {
 
     if (listagem) {
       const { offset, limit, situacao, cod_cliente } = query;
+      if (propostasAguardando) return consultarEscopo(recurso, { offset, limit }, representante);
       if (nome === 'demandacontratos' && cod_cliente !== undefined &&
           (typeof cod_cliente !== 'string' || !/^[0-9]+$/.test(cod_cliente) ||
           !await pertenceACarteira(cod_cliente, representante))) return null;

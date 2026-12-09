@@ -16,9 +16,8 @@ export function criarAcoesClientes({
     setUltimasComprasClienteMap,
     setCliente,
     itensPedido,
-    setLoading,
     mapComConcorrencia,
-    buscarDadosItemComTentativas,
+    carregarAcordosItem,
     setItensPedido,
     setModalErro,
     historicoCliente,
@@ -39,130 +38,29 @@ export function criarAcoesClientes({
     }
 
     async function atualizarCliente(cli) {
-        const codigoAtual = String(cliente?.cod_pessoa ?? '').trim();
-        const codigoNovo = String(cli?.cod_pessoa ?? '').trim();
-        const mudouCliente = codigoAtual !== codigoNovo;
-        const idRecalculo = mudouCliente
-            ? ++recalculoClienteId.current
-            : recalculoClienteId.current;
-
-        if (mudouCliente) {
-            limparEnderecoCep();
-            setClienteDetalhado(null);
-            setPrazoMedioVenda(null);
-            setClienteConsumidor(false);
-            setCreditoCliente({ atingido: null, limiteMensal: null, titulosVencidos: null });
-            setFreteSelecionado({ 201: null, 203: null });
-            setUltimasComprasClienteMap({});
-        }
-
+        const mudouCliente = String(cliente?.cod_pessoa ?? '') !== String(cli?.cod_pessoa ?? '');
         setCliente(cli);
+        if (!mudouCliente) return;
 
-        if (!mudouCliente || !codigoNovo || !itensPedido.length) {
-            if (mudouCliente) setLoading(false);
-            return;
-        }
+        const id = ++recalculoClienteId.current;
+        limparEnderecoCep();
+        setClienteDetalhado(null);
+        setPrazoMedioVenda(null);
+        setClienteConsumidor(false);
+        setCreditoCliente({ atingido: null, limiteMensal: null, titulosVencidos: null });
+        setFreteSelecionado({ 201: null, 203: null });
+        setUltimasComprasClienteMap({});
+        setItensPedido(prev => prev.map(item => ({ ...item, acordosComerciais: [] })));
 
-        setLoading(true);
-
-        try {
-            // Impostos dependem dos padrões comerciais do novo cliente. Sem esta
-            // espera, a consulta pode usar operação e condição do cliente anterior.
-            const dadosClienteNovo = await buscarDetalhesClientePedido(cli);
-            if (idRecalculo !== recalculoClienteId.current) return;
-
-            const operacaoNova = {
-                cod_oper: dadosClienteNovo?.cod_oper || null,
-                des_oper: dadosClienteNovo?.des_oper || null
-            };
-            const condPgtoNova = {
-                cod_cond_pgto: dadosClienteNovo?.cod_cond_pgto || null,
-                des_cond_pgto: dadosClienteNovo?.des_cond_pgto || null
-            };
-
-            if (!operacaoNova.cod_oper || !condPgtoNova.cod_cond_pgto) {
-                throw new Error('O novo cliente não possui operação ou condição de pagamento padrão para recalcular os itens.');
-            }
-
-            const resultados = await mapComConcorrencia(itensPedido, 3, async item => ({
-                    seq: item.seq,
-                    dados: await buscarDadosItemComTentativas(item, {
-                        clienteAtual: cli,
-                        operacaoAtual: operacaoNova,
-                        condPgtoAtual: condPgtoNova
-                    })
-                })
-            );
-            const dadosPorSeq = new Map();
-            const erros = [];
-
-            resultados.forEach(resultado => {
-                if (resultado.status === 'fulfilled') {
-                    dadosPorSeq.set(resultado.value.seq, resultado.value.dados);
-                } else {
-                    erros.push(resultado.reason);
-                }
-            });
-
-            if (idRecalculo === recalculoClienteId.current) {
-                setItensPedido(prev => prev.map(item =>
-                    dadosPorSeq.has(item.seq)
-                        ? {
-                            ...item,
-                            ...dadosPorSeq.get(item.seq),
-                            erroRecalculoCliente: false,
-                            selecionado: dadosPorSeq.get(item.seq).semTributacao ? false : item.selecionado
-                        }
-                        : {
-                            ...item,
-                            valorLista: 0,
-                            codListaPreco: null,
-                            infoListaPreco: null,
-                            valorMinimoLista: null,
-                            precoListaPromocional: false,
-                            precoListaBloqueado: false,
-                            impostos: null,
-                            baseST: null,
-                            semTributacao: true,
-                            selecionado: false,
-                            erroRecalculoCliente: true
-                        }
-                ));
-            }
-
-            if (erros.length && idRecalculo === recalculoClienteId.current) {
-                const itensComErro = resultados
-                    .map((resultado, index) => resultado.status === 'rejected' ? itensPedido[index]?.cod_item : null)
-                    .filter(Boolean);
-                setModalErro({
-                    aberto: true,
-                    mensagem: `Não foi possível atualizar a tributação dos itens ${itensComErro.join(', ')}. Eles foram desmarcados para evitar o uso de valores do cliente anterior. Tente novamente.`,
-                    seqItem: null,
-                    focusSelector: null
-                });
-            }
-        } catch (error) {
-            if (idRecalculo !== recalculoClienteId.current) return;
-            setItensPedido(prev => prev.map(item => ({
-                ...item,
-                valorLista: 0,
-                impostos: null,
-                baseST: null,
-                semTributacao: true,
-                selecionado: false,
-                erroRecalculoCliente: true
-            })));
-            setModalErro({
-                aberto: true,
-                mensagem: error?.message || 'Não foi possível carregar os dados comerciais do novo cliente. Os itens foram desmarcados para evitar o uso de valores antigos.',
-                seqItem: null,
-                focusSelector: null
-            });
-        } finally {
-            if (idRecalculo === recalculoClienteId.current) {
-                setLoading(false);
-            }
-        }
+        if (!cli?.cod_pessoa || !itensPedido.length) return;
+        const codigos = [...new Set(itensPedido.map(item => item.cod_item))];
+        const resultados = await mapComConcorrencia(codigos, 6, codigo => carregarAcordosItem(codigo, cli.cod_pessoa));
+        if (id !== recalculoClienteId.current) return;
+        const acordosPorItem = new Map(codigos.map((codigo, indice) => [codigo, resultados[indice].value ?? []]));
+        setItensPedido(prev => prev.map(item => ({
+            ...item,
+            acordosComerciais: acordosPorItem.get(item.cod_item) ?? item.acordosComerciais
+        })));
     }
 
     function getStatusHistoricoCliente() {

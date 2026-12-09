@@ -1,6 +1,5 @@
 import { EMPRESA_PROPOSTA } from '../../config/propostaConfig.js';
 import { parametros } from '../../config/parametrosAplicacao';
-import { calcularCobrancaFrete } from '../../utils/cobrancaFrete.js';
 
 function numeroDecimal(valor) {
     const texto = String(valor ?? '').trim();
@@ -41,8 +40,6 @@ export function criarPropostasPorUnidade(dados) {
     const validade = adicionarDias(agora, parametros.PROPOSTA_VALIDADE_DIAS);
     const itensSelecionados = (dados.itensPedido || []).filter(item => item.selecionado);
     const unidades = [...new Set(itensSelecionados.map(item => Number(item.unidade)))].sort((a, b) => a - b);
-    const cobranca = calcularCobrancaFrete(dados.itensPedido || [], dados.freteSelecionado || {}, dados.opcaoFrete, dados.cobrancaFrete);
-
     return unidades.map(unidade => {
         const itens = itensSelecionados
             .filter(item => Number(item.unidade) === unidade)
@@ -59,12 +56,11 @@ export function criarPropostasPorUnidade(dados) {
                     referenciaFabricante: primeiroValor(item.referenciaFabricante, item.ref_fabricante, item.cod_referencia),
                     quantidade,
                     valorUnitario,
-                    valorTotal: quantidade * valorUnitario
+                    valorTotal: dados.tributacao.itens.get(item.seq).valorVendaTotal
                 };
             });
         const freteSelecionado = dados.freteSelecionado?.[unidade] || null;
-        const totalProdutos = itens.reduce((total, item) => total + item.valorTotal, 0);
-        const valorFrete = cobranca.porUnidade[unidade] || 0;
+        const { valorVendaTotal: totalProdutos, freteCobradoNaNota: valorFrete } = dados.tributacao.totais.get(unidade);
         const cobrarFreteNaNf = dados.opcaoFrete === 'COBRAR_NF';
         const configUnidade = EMPRESA_PROPOSTA.unidades[unidade] || { nome: `Unidade ${unidade}`, cnpj: '' };
 

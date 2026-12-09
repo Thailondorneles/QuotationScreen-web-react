@@ -1,6 +1,7 @@
 const express = require('express');
 const axios = require('axios');
 const dotenv = require('dotenv');
+const path = require('node:path');
 const http = require('http');
 const https = require('https');
 const { registrarIntegracaoLog } = require('./services/integracaoLog');
@@ -10,8 +11,9 @@ const { criarPrazosSessao } = require('./services/prazosSessao');
 const { criarConsultaCarteira } = require('./services/carteira');
 const { criarAcessoConfiguracoes, interpretarPerfis, parametrosDeAplicacao, ID_PERFIS_CONFIGURACOES } =
   require('./services/acessoConfiguracoes');
+const { criarHandlerTributacaoOracle } = require('./services/tributacaoOracle');
 
-dotenv.config({ quiet: true });
+dotenv.config({ path: path.join(__dirname, '.env'), quiet: true });
 
 process.on('unhandledRejection', (reason) => {
 
@@ -103,7 +105,10 @@ app.use('/api', sessao.exigirSessao);
 app.get('/api/unimed/parsConf', async (_req, res) => {
   try {
     const acesso = await acessoConfiguracoes.consultar(res.locals.usuario.codigoPessoa);
-    return res.json({ items: parametrosDeAplicacao(acesso.items), podeAcessarConfiguracoes: acesso.permitido });
+    return res.json({
+      items: parametrosDeAplicacao(acesso.items),
+      podeAcessarConfiguracoes: acesso.permitido
+    });
   } catch {
     return res.status(502).json({ erro: 'Não foi possível carregar os parâmetros da aplicação.' });
   }
@@ -126,6 +131,7 @@ app.all('/api/unimed/atividades', async (req, res) => {
   const listarCarteira = method === 'GET' && cliente === undefined;
   const representante = res.locals.usuario.codigoPessoa;
   const id = method === 'PUT' ? body?.seq_atividade : req.query.seq_atividade;
+  const alterarAndamento = method === 'PUT' && (body?.sta_andamento !== undefined || body?.sta_andamento_anterior !== undefined);
   const offset = req.query.offset;
   const inteiroPositivo = valor => ['number', 'string'].includes(typeof valor) &&
     /^[1-9]\d*$/.test(String(valor)) && Number.isSafeInteger(Number(valor));
@@ -133,6 +139,12 @@ app.all('/api/unimed/atividades', async (req, res) => {
       (method === 'GET' && ((id !== undefined && !inteiroPositivo(id)) ||
         (offset !== undefined && offset !== '0' && !inteiroPositivo(offset))))) {
     return res.status(400).json({ erro: 'Informe um cliente e, quando aplicável, uma atividade válida.' });
+  }
+  if (alterarAndamento) {
+    const andamentos = ['EM_ANDAMENTO', 'APRESENTADO', 'FECHADO', 'PERDIDO'];
+    if (!andamentos.includes(body.sta_andamento_anterior) || !andamentos.includes(body.sta_andamento)) {
+      return res.status(400).json({ erro: 'Informe situações válidas para a atividade.' });
+    }
   }
 
   let etapaExclusao = 'validar_carteira';
@@ -174,7 +186,10 @@ app.all('/api/unimed/atividades', async (req, res) => {
       });
       return res.status(resposta.status).end();
     }
-    if (method === 'POST' || method === 'PUT') {
+    if (alterarAndamento) {
+      data = { ...escopo, seq_atividade: Number(id), sta_andamento_anterior: body.sta_andamento_anterior,
+        sta_andamento: body.sta_andamento };
+    } else if (method === 'POST' || method === 'PUT') {
       const { dta_atividade, cod_unidade, txt_anotacao, marcas_json, duracao_minutos } = body || {};
       data = { ...escopo, dta_atividade, cod_unidade, txt_anotacao, marcas_json, duracao_minutos };
       if (method === 'POST') {
@@ -245,12 +260,14 @@ app.get(/^\/api\/unimed\/carteira\/(.+)$/, async (req, res) => {
   }
 });
 
+app.post('/api/unimed/calcularTributacao', criarHandlerTributacaoOracle(unimedApi));
+
 app.use('/api/unimed', async (req, res) => {
   const encodedPath = req.originalUrl
     .slice(req.baseUrl.length)
     .split('?')[0];
   const targetPath = encodedPath.replace(/^\/+/, '');
-  if (/^atividades(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
+  if (/^(?:atividades|propostasAguardandoCliente|impostos)(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
   // Mantém o proxy no módulo Unimed e reserva a autenticação às rotas internas.
   if (targetPath && (!/^(?!auth(?:\/|$))[a-z][a-z0-9]*(?:\/|$)/i.test(targetPath) ||
       /(?:^|\/)\.{1,2}(?:\/|$)|\\|%(?:2f|5c|2e|25)/i.test(targetPath))) {

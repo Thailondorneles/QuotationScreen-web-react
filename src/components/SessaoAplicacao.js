@@ -16,6 +16,7 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
         let temporizador;
         let recarregando = false;
         let ultimaAtualizacao = 0;
+        let validadeAte = 0;
 
         function recarregar() {
             if (recarregando) return;
@@ -28,6 +29,12 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
             if (codigoPessoa) recarregar();
             else if (aposLogin) setEstado({ erro: 'O navegador não confirmou a sessão. Tente verificar novamente.' });
             else setEstado({});
+        }
+
+        function agendarVerificacao(expiraEm) {
+            validadeAte = expiraEm;
+            clearTimeout(temporizador);
+            temporizador = setTimeout(verificar, Math.min(Math.max(0, expiraEm - Date.now()), 2147483647));
         }
 
         async function verificar(aposLogin = false) {
@@ -58,13 +65,12 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
                 }
                 codigoPessoa = sessao.usuario.codigoPessoa;
                 setEstado({ sessao: { usuario: sessao.usuario, expiraEm, podeAcessarConfiguracoes } });
-                clearTimeout(temporizador);
-                temporizador = setTimeout(verificar, Math.min(Math.max(0, expiraEm - Date.now()), 2147483647));
+                agendarVerificacao(expiraEm);
             } catch (error) {
                 if (controller.signal.aborted || recarregando) return;
                 if (error.response?.status === 401) {
                     semSessao(aposLogin === true);
-                } else {
+                } else if (Date.now() >= validadeAte) {
                     clearTimeout(temporizador);
                     setEstado({ erro: 'Não foi possível confirmar a sessão. Tente verificar novamente.' });
                 }
@@ -73,8 +79,12 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
             }
         }
 
+        function aoVoltarParaAba() {
+            if (Date.now() >= validadeAte) verificar();
+        }
+
         function aoRestaurar(event) {
-            if (event.persisted) recarregar();
+            if (event.persisted) verificar();
         }
 
         const interceptor = unimedApi.interceptors.response.use(response => {
@@ -85,8 +95,7 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
                 ultimaAtualizacao = validadaEm;
                 const expiraEm = Number.isFinite(dataServidor) ? Date.now() + prazo - dataServidor : prazo;
                 setEstado(atual => atual.sessao ? { sessao: { ...atual.sessao, expiraEm } } : atual);
-                clearTimeout(temporizador);
-                temporizador = setTimeout(verificar, Math.min(Math.max(0, expiraEm - Date.now()), 2147483647));
+                agendarVerificacao(expiraEm);
             }
             return response;
         }, error => {
@@ -97,7 +106,7 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
         if (canal) canal.onmessage = event => {
             if (event.data === 'sessao-alterada') recarregar();
         };
-        window.addEventListener('focus', verificar);
+        window.addEventListener('focus', aoVoltarParaAba);
         window.addEventListener('pageshow', aoRestaurar);
         verificarSessao.current = verificar;
         verificar();
@@ -108,7 +117,7 @@ export function SessaoAplicacao({ children, prepararAplicacao, abrirMenuPrincipa
             clearTimeout(temporizador);
             canal?.close();
             unimedApi.interceptors.response.eject(interceptor);
-            window.removeEventListener('focus', verificar);
+            window.removeEventListener('focus', aoVoltarParaAba);
             window.removeEventListener('pageshow', aoRestaurar);
         };
     }, [prepararAplicacao, abrirMenuPrincipal]);

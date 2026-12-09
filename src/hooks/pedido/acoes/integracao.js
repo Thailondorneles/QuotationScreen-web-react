@@ -5,6 +5,8 @@ import { salvarIntegracaoPedido, consultarPedido } from "../../../services/pedid
 
 // Recebe os dados e callbacks do render atual; não mantém estado próprio.
 export function criarAcoesIntegracao({
+    exigirTributacaoAtual,
+    obterSobraUnidade,
     obterItensSelecionadosPorUnidades,
     calcularValoresItem,
     getPercentualMinimoSobraPorClassificacao,
@@ -40,15 +42,7 @@ export function criarAcoesIntegracao({
             const itensUnidade = itensSelecionados.filter(item => Number(item.unidade) === unidade);
             if (!itensUnidade.length) return;
 
-            const totais = itensUnidade.reduce((acc, item) => {
-                const valores = calcularValoresItem(item);
-                acc.valorVenda += Number(valores.valorVendaTotal || 0);
-                acc.sobra += Number(valores.sobraReal || 0);
-                return acc;
-            }, { valorVenda: 0, sobra: 0 });
-            const sobraTotal = Number((totais.valorVenda > 0
-                ? (totais.sobra / totais.valorVenda) * 100
-                : 0).toFixed(2));
+            const sobraTotal = obterSobraUnidade(unidade);
             const somenteAC = itensUnidade.every(item => parametros.SOBRA_CLASSES_AC.includes(
                 String(classificacoesPorItem[String(item.cod_item)] ?? '').trim().toUpperCase()
             ));
@@ -62,9 +56,7 @@ export function criarAcoesIntegracao({
                 const minimoSobra = getPercentualMinimoSobraPorClassificacao(classificacao);
                 if (minimoSobra === null) return erros;
 
-                const sobraPercentual = Number(Number(
-                    calcularValoresItem(item).sobraPercentual || 0
-                ).toFixed(2));
+                const { sobraPercentual } = calcularValoresItem(item);
                 if (sobraPercentual < minimoSobra) {
                     erros.push({ item, classificacao, minimoSobra, sobraPercentual });
                 }
@@ -107,7 +99,12 @@ export function criarAcoesIntegracao({
             return;
         }
 
-        setOpenLovUnidadesPedido(true);
+        try {
+            exigirTributacaoAtual();
+            setOpenLovUnidadesPedido(true);
+        } catch (erro) {
+            exibirErroEnvioPedidoErp(erro);
+        }
     }
 
     function exibirErroEnvioPedidoErp(error) {
@@ -127,15 +124,17 @@ export function criarAcoesIntegracao({
         });
     }
 
-    async function enviarPedidosAoErp(unidadesSelecionadas, situacoesPorUnidade) {
+    async function enviarPedidosAoErp(unidadesSelecionadas, situacoesPorUnidade, chaveTributacao) {
         if (operacaoPersistencia.current) return;
         operacaoPersistencia.current = true;
         try {
+            exigirTributacaoAtual(unidadesSelecionadas, chaveTributacao);
             setLoading(true);
             const numSeqPedido = await persistirPedido();
             const payloads = montarPayloadsPedidoErp(unidadesSelecionadas, situacoesPorUnidade);
 
             const pedidosAnteriores = await consultarPedidosExistentes(numSeqPedido);
+            exigirTributacaoAtual(unidadesSelecionadas, chaveTributacao);
             const resultados = await Promise.allSettled(payloads.map(payload => enviarPedidoErp({ ...payload, numSeqPedido })));
             // Descarta os pedidos que j? existiam antes deste envio.
             const consultas = await Promise.all(resultados.map(async (resultado, index) => {
@@ -206,21 +205,29 @@ export function criarAcoesIntegracao({
     async function finalizarPedidoErp(unidadesSelecionadas) {
         try {
             setOpenLovUnidadesPedido(false);
+            const erroValidacao = validarPedidoErp();
+            if (erroValidacao) {
+                setModalErro({ aberto: true, ...erroValidacao });
+                return;
+            }
+            const chaveTributacao = exigirTributacaoAtual(unidadesSelecionadas);
             setLoading(true);
 
             const avaliacao = await avaliarSituacoesPedidoErp(unidadesSelecionadas);
+            exigirTributacaoAtual(unidadesSelecionadas, chaveTributacao);
 
             if (avaliacao.mensagens.length) {
                 setModalConfirmacaoErp({
                     aberto: true,
                     mensagem: `${avaliacao.mensagens.join('\n\n')}\n\nDeseja prosseguir?`,
                     unidadesSelecionadas,
+                    chaveTributacao,
                     situacoesPorUnidade: avaliacao.situacoesPorUnidade
                 });
                 return;
             }
 
-            await enviarPedidosAoErp(unidadesSelecionadas, avaliacao.situacoesPorUnidade);
+            await enviarPedidosAoErp(unidadesSelecionadas, avaliacao.situacoesPorUnidade, chaveTributacao);
         } catch (error) {
             exibirErroEnvioPedidoErp(error);
         } finally {
@@ -238,9 +245,9 @@ export function criarAcoesIntegracao({
     }
 
     function confirmarEnvioPedidoErp() {
-        const { unidadesSelecionadas, situacoesPorUnidade } = modalConfirmacaoErp;
+        const { unidadesSelecionadas, situacoesPorUnidade, chaveTributacao } = modalConfirmacaoErp;
         cancelarEnvioPedidoErp();
-        enviarPedidosAoErp(unidadesSelecionadas, situacoesPorUnidade);
+        enviarPedidosAoErp(unidadesSelecionadas, situacoesPorUnidade, chaveTributacao);
     }
 
     return { avaliarSituacoesPedidoErp, abrirSelecaoUnidadesPedido, exibirErroEnvioPedidoErp, enviarPedidosAoErp, finalizarPedidoErp, cancelarEnvioPedidoErp, confirmarEnvioPedidoErp };

@@ -1,11 +1,12 @@
 import { criarMapeadoresPedido } from './mapeadores';
 import { limparCamposVazios, valorDecimalErp } from './formatacao';
 
-function montarFrete(opcaoFrete, tipo, valor, itens = []) {
+function montarFrete(opcaoFrete, tipo, valor, itens = [], tributacao = { totais: new Map([[201, { freteCobradoNaNota: 0 }]]) }) {
     const mapeadores = criarMapeadoresPedido({
         opcaoFrete, cobrancaFrete: { tipo, valor }, observacoes: [],
+        tributacao,
         limparCamposVazios, valorDecimalErp, dataAtualErp: () => '07/10/2026',
-        cobrancaCalculada: { porItem: {} }, CondPgto: { cod_cond_pgto: 1 },
+        CondPgto: { cod_cond_pgto: 1 },
         operacao: { cod_oper: 1 }, cliente: { cod_pessoa: 1 }, getUsuarioIntegracao: () => 'teste'
     });
     return mapeadores.montarPayloadPedidoErpPorUnidade(201, itens).pePedidos;
@@ -40,4 +41,14 @@ test('cobrar na NF em reais envia vlrFretePago', () => {
     const pedido = montarFrete('COBRAR_NF', 'VALOR', '1.250,50');
     expect(pedido).toEqual(expect.objectContaining({ tipFrete: 3, indDestaqueFrete: 1, vlrFretePago: '1250,5000' }));
     expect(pedido).not.toHaveProperty('perFretePago');
+});
+
+test('envia ao NL o frete confirmado no total do Oracle e os valores unitários do item', () => {
+    const pedido = montarFrete('COBRAR_NF', 'VALOR', '5', [
+        { cod_item: 11028, quantidade: 50, valorLista: 23.9, vlrMedio: 16.2957, codListaPreco: 1 }
+    ], { totais: new Map([[201, { freteCobradoNaNota: 5 }]]) });
+    expect(pedido.vlrFrete).toBe('5,0000');
+    expect(pedido.peItens[0]).toMatchObject({
+        codItem: '11028', codLista: '1', qtdNegociada: 50, vlrUniBruto: '23,9000', vlrMedioUnitario: '16,2957'
+    });
 });

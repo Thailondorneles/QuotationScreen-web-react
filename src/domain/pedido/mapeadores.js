@@ -23,7 +23,7 @@ export function criarMapeadoresPedido({
     modalidadeIntegracao,
     ordemCompra,
     valorDecimalErp,
-    cobrancaCalculada,
+    tributacao,
     CondPgto,
     operacao,
     clienteDetalhado,
@@ -97,6 +97,8 @@ export function criarMapeadoresPedido({
     }
 
     function montarPayloadPedidoErpPorUnidade(unidadePedido, itensUnidade, codSituacao = 6) {
+        const totalUnidade = tributacao?.totais.get(unidadePedido);
+        if (!totalUnidade) throw new Error(`Aguarde o cálculo Oracle da unidade ${unidadePedido} antes de enviar o pedido.`);
         const dataErp = dataAtualErp();
         const dataTransacao = dataCargaParaIso(dataCargaDigitada) || dataErp;
         const peObservacoes = montarPeObservacoes();
@@ -124,7 +126,7 @@ export function criarMapeadoresPedido({
                 ? valorDecimalErp(cobrancaFrete.valor) : null,
             vlrFretePago: opcaoFrete === 'COBRAR_NF' && cobrancaFrete.tipo === 'VALOR'
                 ? valorDecimalErp(cobrancaFrete.valor) : null,
-            vlrFrete: valorDecimalErp(itensUnidade.reduce((total, item) => total + (cobrancaCalculada.porItem[item.seq] || 0), 0)),
+            vlrFrete: valorDecimalErp(totalUnidade.freteCobradoNaNota),
             codCondPgto: String(CondPgto.cod_cond_pgto),
             codOper: String(operacao.cod_oper),
             codOperRemessa: codOperRemessa || null,
@@ -207,9 +209,9 @@ export function criarMapeadoresPedido({
             dataCarga: dataCargaParaIso(dataCargaDigitada) || '',
             observacoes,
             itensPedido,
+            tributacao,
             freteSelecionado,
             opcaoFrete,
-            cobrancaFrete,
             endereco: {
                 cep: codCepDigitado,
                 uf: codUfDigitado,

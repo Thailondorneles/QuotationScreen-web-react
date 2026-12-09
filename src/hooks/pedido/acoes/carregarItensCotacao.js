@@ -93,8 +93,6 @@ export async function carregarItensCotacao(pedido, buscarDadosItem, estaAtivo = 
         if (!estaAtivo()) return null;
         const dados = await buscarDadosItem(item, {
             clienteAtual: { cod_pessoa: pedido.codCliente },
-            operacaoAtual: { cod_oper: pedido.codOper },
-            condPgtoAtual: { cod_cond_pgto: pedido.codCondPgto },
             detalheItem: detalhe
         });
         return {

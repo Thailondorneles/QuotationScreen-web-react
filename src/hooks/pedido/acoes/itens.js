@@ -3,6 +3,9 @@ import { format } from "../../../utils/format.js";
 
 // Recebe os dados e callbacks do render atual; não mantém estado próprio.
 export function criarAcoesItens({
+    validarImportacaoOracle,
+    simularPrecoPorSobra,
+    priorizarConsulta,
     nextId,
     nextNumItem,
     cliente,
@@ -17,8 +20,6 @@ export function criarAcoesItens({
     mapComConcorrencia,
     setModalErro,
     numeroDecimalBR,
-    calcularPercentualMaximoSobra,
-    calcularValorListaPorSobra,
     itemSemTributacao,
     setMenuSelecaoItensOpen,
     setOrdenacaoItens
@@ -45,17 +46,10 @@ export function criarAcoesItens({
             quantidade: itemLov.quantidade ?? '',
             estoque: 0,
             vlrMedio: 0,
-            valorLista: 0,
+            valorLista: null,
             valorListaOriginal: null,
             codListaPreco: null,
-            infoListaPreco: null,
-            precoListaPromocional: false,
-            valorMinimoLista: null,
-            precoListaBloqueado: false,
-            semTributacao: false,
             sobraDesejada: null,
-            impostos: null,
-            baseST: null,
             acordosComerciais: [],
 
             selecionado: true,
@@ -102,13 +96,11 @@ export function criarAcoesItens({
             const linha = linhas.find(row => row.codigo === codigo);
             for (const item of pares) {
                 const dados = await buscarDadosItem({ ...item, quantidade: linha.quantidade }, { detalheItem: detalhe });
-                if (dados.semTributacao) {
-                    throw new Error(`Linha ${linha.linha}: item sem tributação para a unidade ${item.unidade}.`);
-                }
                 preparados.push({ ...item, ...dados, quantidade: linha.quantidade, selecionado: true });
             }
         }
 
+        await validarImportacaoOracle(preparados, linhas);
         setFreteSelecionado({ 201: null, 203: null });
         setItensPedido(prev => [...prev, ...preparados]);
     }
@@ -153,8 +145,7 @@ export function criarAcoesItens({
                     dadosPorSeq.has(item.seq)
                         ? {
                             ...item,
-                            ...dadosPorSeq.get(item.seq),
-                            selecionado: dadosPorSeq.get(item.seq).semTributacao ? false : item.selecionado
+                            ...dadosPorSeq.get(item.seq)
                         }
                         : item
                 )
@@ -215,86 +206,60 @@ export function criarAcoesItens({
         proximoCampo.select();
     }
 
-    function handleValorListaChange(seq, valor) {
-        setItensPedido(prev =>
-            prev.map(item =>
-                item.seq === seq && !item.precoListaBloqueado
-                    ? { ...item, valorLista: valor, sobraDesejada: null }
-                    : item
-            )
-        );
-    }
+    function aplicarPrecoUnitario(seq, valor) {
+        const item = itensPedido.find(item => item.seq === seq);
+        if (!item || item.precoListaBloqueado || item.aguardandoListaPreco) return;
+        let preco = valor === '' ? null : numeroDecimalBR(valor);
+        if (item.precoListaPromocional && preco != null && preco < item.valorMinimoLista) {
+            preco = item.valorMinimoLista;
+            setModalErro({
+                aberto: true,
+                mensagem: `O preço promocional não pode ser menor que ${format.moeda(item.valorMinimoLista)}.`,
+                seqItem: null,
+                focusSelector: `[data-field="valor-lista"][data-seq="${seq}"]`
+            });
+        }
 
-    function validarValorListaPromocional(seq) {
-        const item = itensPedido.find(itemAtual => itemAtual.seq === seq);
-        if (!item?.precoListaPromocional) return;
-
-        const valorInformado = numeroDecimalBR(item.valorLista);
-        const valorMinimo = numeroDecimalBR(item.valorMinimoLista);
-        if (Number.isFinite(valorInformado) && valorInformado >= valorMinimo) return;
-
-        setItensPedido(prev => prev.map(itemAtual =>
-            itemAtual.seq === seq
-                ? { ...itemAtual, valorLista: valorMinimo.toFixed(4), sobraDesejada: null }
-                : itemAtual
-        ));
-        setModalErro({
-            aberto: true,
-            mensagem: `O preço promocional não pode ser menor que ${format.moeda(valorMinimo)}.`,
-            seqItem: null,
-            focusSelector: `[data-field="valor-lista"][data-seq="${seq}"]`
-        });
+        const anterior = item.valorLista == null || item.valorLista === '' ? null : numeroDecimalBR(item.valorLista);
+        if (anterior === preco) return;
+        priorizarConsulta();
+        setItensPedido(prev => prev.map(linha => linha.seq === seq ? { ...linha, valorLista: preco, sobraDesejada: null } : linha));
     }
 
     function handleSobraPercentualChange(seq, valor) {
+        if (itensPedido.find(item => item.seq === seq)?.precoListaBloqueado) return;
         setItensPedido(prev => prev.map(item =>
-            item.seq === seq && !item.precoListaBloqueado ? { ...item, sobraDesejada: valor } : item
+            item.seq === seq ? { ...item, sobraDesejada: valor } : item
         ));
     }
 
-    function aplicarSobraPercentual(item, valor) {
+    async function aplicarSobraPercentual(item, valor) {
         if (item?.precoListaBloqueado) return;
         // Apenas navegar pelo campo não deve recalcular o preço com a sobra
         // exibida em 2 casas, pois o preço de origem possui até 4 casas.
         if (item?.sobraDesejada === null || item?.sobraDesejada === undefined) return;
 
+        const limparSobraDigitada = () => setItensPedido(prev => prev.map(linha =>
+            linha.seq === item.seq && linha.sobraDesejada === valor ? { ...linha, sobraDesejada: null } : linha));
         const sobraInformada = Number(String(valor).replace(',', '.'));
-        const percentualMaximo = calcularPercentualMaximoSobra(item);
-
-        if (Number.isFinite(sobraInformada) && sobraInformada >= percentualMaximo) {
-            setModalErro({
-                aberto: true,
-                mensagem: `A sobra informada excede o limite deste item. Informe um valor menor que ${percentualMaximo.toFixed(2).replace('.', ',')}%.`,
-                seqItem: null,
-                focusSelector: null
-            });
+        if (!String(valor).trim() || !Number.isFinite(sobraInformada)) {
+            limparSobraDigitada();
             return;
         }
-
-        const novoValorLista = calcularValorListaPorSobra(item, valor);
-        if (novoValorLista === null || !Number.isFinite(novoValorLista)) return;
-        const novoValorListaArredondado = Number(novoValorLista.toFixed(4));
-        const valorMinimoLista = numeroDecimalBR(item.valorMinimoLista);
-
-        if (item.precoListaPromocional && novoValorListaArredondado < valorMinimoLista) {
-            setModalErro({
-                aberto: true,
-                mensagem: `O preço promocional não pode ser menor que ${format.moeda(valorMinimoLista)}.`,
-                seqItem: null,
-                focusSelector: `[data-field="valor-lista"][data-seq="${item.seq}"]`
-            });
-            return;
+        try {
+            const preco = await simularPrecoPorSobra(item, sobraInformada);
+            if (preco == null) {
+                limparSobraDigitada();
+                return;
+            }
+            if (item.valorLista == null || numeroDecimalBR(item.valorLista) !== preco) priorizarConsulta();
+            setItensPedido(prev => prev.map(linha => linha.seq === item.seq && linha.sobraDesejada === valor
+                ? { ...linha, valorLista: preco, sobraDesejada: null }
+                : linha));
+        } catch (erro) {
+            limparSobraDigitada();
+            setModalErro({ aberto: true, mensagem: erro.message, seqItem: item.seq });
         }
-
-        setItensPedido(prev => prev.map(itemAtual => {
-            if (itemAtual.seq !== item.seq) return itemAtual;
-
-            return {
-                ...itemAtual,
-                sobraDesejada: null,
-                valorLista: novoValorListaArredondado.toFixed(4)
-            };
-        }));
     }
 
     function validarMultiplo(seq) {
@@ -318,18 +283,20 @@ export function criarAcoesItens({
     }
 
     function handleCheckboxChange(seq, checked) {
+        if (checked && itemSemTributacao(itensPedido.find(item => item.seq === seq))) return;
         setItensPedido(prev =>
             prev.map(item =>
-                item.seq === seq && !itemSemTributacao(item) ? { ...item, selecionado: checked } : item
+                item.seq === seq ? { ...item, selecionado: checked } : item
             )
         );
     }
 
     function selecionarItensPorUnidade(unidade, selecionado) {
+        const semTributacao = new Set(itensPedido.filter(itemSemTributacao).map(item => item.seq));
         setItensPedido(prev =>
             prev.map(item =>
                 Number(item.unidade) === Number(unidade)
-                    ? { ...item, selecionado: itemSemTributacao(item) ? false : selecionado }
+                    ? { ...item, selecionado: !semTributacao.has(item.seq) && selecionado }
                     : item
             )
         );
@@ -350,5 +317,5 @@ export function criarAcoesItens({
         });
     }
 
-    return { criarItensPedido, importarItensExcel, adicionarItem, removerItem, handleQuantidadeChange, navegarCamposItens, handleValorListaChange, validarValorListaPromocional, handleSobraPercentualChange, aplicarSobraPercentual, validarMultiplo, handleCheckboxChange, selecionarItensPorUnidade, alternarOrdenacaoItens };
+    return { criarItensPedido, importarItensExcel, adicionarItem, removerItem, handleQuantidadeChange, navegarCamposItens, aplicarPrecoUnitario, handleSobraPercentualChange, aplicarSobraPercentual, validarMultiplo, handleCheckboxChange, selecionarItensPorUnidade, alternarOrdenacaoItens };
 }

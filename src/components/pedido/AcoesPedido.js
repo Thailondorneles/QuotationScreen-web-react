@@ -8,12 +8,14 @@ export function AcoesPedido({
     salvarCotacao,
     excluirCotacao,
     pedidoSalvo,
+    criandoVersao,
+    abrirHistorico,
     novaCotacao
 }) {
     return (
         <div className="integracao-card">
                 <div className="obs-footer">
-                    <button type="button" className="btn-adicionar" onClick={abrirEmissaoProposta}>
+                    {!criandoVersao && <><button type="button" className="btn-adicionar" onClick={abrirEmissaoProposta}>
                         Emitir proposta
                     </button>
                     <button type="button" className="btn-adicionar" onClick={abrirSelecaoUnidadesPedido}>
@@ -21,7 +23,11 @@ export function AcoesPedido({
                     </button>
                     {pedidoSalvo && <button type="button" className="btn-adicionar" disabled={loading || loadingDadosCliente}
                         onClick={excluirCotacao}><FaTrash aria-hidden="true" /> Excluir pedido</button>}
-                    <button type="button" className="btn-adicionar" disabled={loading || loadingDadosCliente} onClick={salvarCotacao}>Salvar</button>
+                    {pedidoSalvo && <button type="button" className="btn-adicionar" disabled={loading || loadingDadosCliente}
+                        onClick={abrirHistorico}>Histórico de versões</button>}</>}
+                    <button type="button" className="btn-adicionar" disabled={loading || loadingDadosCliente} onClick={salvarCotacao}>
+                        {criandoVersao ? 'Salvar nova versão' : 'Salvar'}
+                    </button>
                     <button type="button" className="btn-adicionar" disabled={loading || loadingDadosCliente} onClick={novaCotacao}>Voltar</button>
                 </div>
             </div>

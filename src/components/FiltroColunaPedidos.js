@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-function CampoDataBR({ valor, titulo, onChange }) {
+function CampoDataBR({ valor, titulo, onChange, onValidade }) {
     const [texto, setTexto] = useState(() => valor ? valor.split('-').reverse().join('/') : '');
     const [invalido, setInvalido] = useState(false);
     useEffect(() => {
@@ -17,15 +17,18 @@ function CampoDataBR({ valor, titulo, onChange }) {
                 const formatado = numeros.replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2}\/\d{2})(\d)/, '$1/$2');
                 setTexto(formatado);
                 setInvalido(false);
-                if (!numeros) { onChange(''); return; }
+                if (!numeros) { onChange(''); onValidade(true); return; }
+                onValidade(false);
                 if (numeros.length === 8) {
                     const dia = numeros.slice(0, 2);
                     const mes = numeros.slice(2, 4);
                     const ano = numeros.slice(4);
                     const iso = `${ano}-${mes}-${dia}`;
                     const data = new Date(`${iso}T00:00:00Z`);
-                    if (Number(ano) > 0 && !Number.isNaN(data.getTime()) && data.toISOString().slice(0, 10) === iso) onChange(iso);
-                    else setInvalido(true);
+                    if (Number(ano) > 0 && !Number.isNaN(data.getTime()) && data.toISOString().slice(0, 10) === iso) {
+                        onChange(iso);
+                        onValidade(true);
+                    } else setInvalido(true);
                 }
             }}
             onBlur={() => setInvalido(!!texto && (texto.length !== 10 || texto !== (valor ? valor.split('-').reverse().join('/') : '')))} />
@@ -37,10 +40,34 @@ function CampoDataBR({ valor, titulo, onChange }) {
                 setTexto(data ? data.split('-').reverse().join('/') : '');
                 setInvalido(false);
                 onChange(data);
+                onValidade(true);
             }} />
         </div>
         {invalido && <span role="alert">Informe uma data válida em DD/MM/AAAA.</span>}
     </>;
+}
+
+function FiltroDataPedidos({ filtro, onAplicar }) {
+    const [periodo, setPeriodo] = useState(filtro);
+    const [inicioValido, setInicioValido] = useState(true);
+    const [fimValido, setFimValido] = useState(true);
+    const invertido = periodo.de && periodo.ate && periodo.de > periodo.ate;
+    return <form onSubmit={event => {
+        event.preventDefault();
+        if (inicioValido && fimValido && !invertido) onAplicar(periodo);
+    }}>
+        <label>De
+            <CampoDataBR titulo="Data inicial de Emissão" valor={periodo.de || ''}
+                onChange={de => setPeriodo(anterior => ({ ...anterior, de }))} onValidade={setInicioValido} />
+        </label>
+        <label>Até
+            <CampoDataBR titulo="Data final de Emissão" valor={periodo.ate || ''}
+                onChange={ate => setPeriodo(anterior => ({ ...anterior, ate }))} onValidade={setFimValido} />
+        </label>
+        {invertido && <p role="alert">A data inicial deve ser anterior ou igual à data final.</p>}
+        <button type="submit" disabled={!inicioValido || !fimValido || !!invertido}>Aplicar filtro</button>
+        <button type="button" className="pedidos-filtro-limpar" onClick={() => onAplicar({})}>Limpar filtro</button>
+    </form>;
 }
 
 export default function FiltroColunaPedidos({ titulo, filtro, valores, onChange, intervaloData = false }) {
@@ -88,27 +115,22 @@ export default function FiltroColunaPedidos({ titulo, filtro, valores, onChange,
         </button>
         {posicao && createPortal(<div ref={painelRef} className="pedidos-filtro-painel" style={posicao}
             role="dialog" aria-label={`Filtro de ${titulo}`}>
-            {intervaloData ? <>
-                <label>De
-                    <CampoDataBR titulo={`Data inicial de ${titulo}`} valor={filtro?.de || ''}
-                        onChange={valor => onChange({ ...filtro, de: valor })} />
-                </label>
-                <label>Até
-                    <CampoDataBR titulo={`Data final de ${titulo}`} valor={filtro?.ate || ''}
-                        onChange={valor => onChange({ ...filtro, ate: valor })} />
-                </label>
-                {filtro?.de && filtro?.ate && filtro.de > filtro.ate && <p role="alert">A data inicial deve ser anterior ou igual à data final.</p>}
-            </> : <input aria-label={`Filtrar ${titulo}`} placeholder="Filtrar..." value={filtro}
-                onChange={event => onChange(event.target.value)} />}
-            <button type="button" className="pedidos-filtro-limpar" onClick={() => onChange(intervaloData ? {} : '')}>Limpar filtro</button>
-            {!intervaloData && <div className="pedidos-filtro-valores">
+            {intervaloData ? <FiltroDataPedidos filtro={filtro || {}} onAplicar={valor => {
+                onChange(valor);
+                setPosicao(null);
+                botaoRef.current?.focus();
+            }} /> : <>
+                <input aria-label={`Filtrar ${titulo}`} placeholder="Filtrar..." value={filtro} onChange={event => onChange(event.target.value)} />
+                <button type="button" className="pedidos-filtro-limpar" onClick={() => onChange('')}>Limpar filtro</button>
+                <div className="pedidos-filtro-valores">
                 {valores.map(valor => <button type="button" key={valor} onClick={() => {
                     onChange(valor);
                     setPosicao(null);
                     botaoRef.current?.focus();
                 }}>{valor}</button>)}
                 {!valores.length && <p>Nenhum valor encontrado.</p>}
-            </div>}
+                </div>
+            </>}
         </div>, document.body)}
     </>;
 }

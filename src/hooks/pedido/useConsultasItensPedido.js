@@ -12,16 +12,19 @@ export function useConsultasItensPedido({
     setNotasCliente,
     codigosItensPedido,
     setLotesProximosMap,
-    classificacoesItemCache
+    classificacoesItemCache,
+    somenteLeitura
 }) {
     useEffect(() => {
+        if (somenteLeitura) return;
         setItensPedido(prev => prev.map(item => ({
             ...item,
             ultimaCompraItemDasUltimasCompras: ultimasComprasClienteMap[item.cod_item] || null
         })));
-    }, [ultimasComprasClienteMap]);
+    }, [ultimasComprasClienteMap, somenteLeitura]);
 
     useEffect(() => {
+        if (somenteLeitura) return;
         const codigo = cliente?.cod_pessoa;
         if (!codigo) {
             setUltimasComprasClienteMap({});
@@ -36,9 +39,10 @@ export function useConsultasItensPedido({
         return () => {
             ativo = false;
         };
-    }, [cliente?.cod_pessoa, parametrosCarregados]);
+    }, [cliente?.cod_pessoa, parametrosCarregados, somenteLeitura]);
 
     useEffect(() => {
+        if (somenteLeitura) return;
         const codigo = cliente?.cod_pessoa;
         if (!codigo) { setNotasCliente(null); return; }
         let ativo = true;
@@ -47,10 +51,10 @@ export function useConsultasItensPedido({
             .then(items => { if (ativo) setNotasCliente({ codigo, status: 'pronto', items }); })
             .catch(() => { if (ativo) setNotasCliente({ codigo, status: 'erro' }); });
         return () => { ativo = false; };
-    }, [cliente?.cod_pessoa]);
+    }, [cliente?.cod_pessoa, somenteLeitura]);
 
     useEffect(() => {
-        if (!codigosItensPedido) return;
+        if (somenteLeitura || !codigosItensPedido) return;
         getItensLotesCached()
             .then(itens => setLotesProximosMap((itens || []).reduce((acc, item) => {
                 const codItem = String(item.cod_item ?? '');
@@ -58,9 +62,10 @@ export function useConsultasItensPedido({
                 return acc;
             }, {})))
             .catch(() => setLotesProximosMap({}));
-    }, [codigosItensPedido]);
+    }, [codigosItensPedido, somenteLeitura]);
 
     useEffect(() => {
+        if (somenteLeitura) return;
         const codItens = codigosItensPedido ? codigosItensPedido.split(',') : [];
         const codItensSemCache = codItens.filter(codItem => !classificacoesItemCache.current.has(codItem));
 
@@ -90,5 +95,5 @@ export function useConsultasItensPedido({
             .catch(() => {});
 
         return () => { ativo = false; };
-    }, [codigosItensPedido]);
+    }, [codigosItensPedido, somenteLeitura]);
 }

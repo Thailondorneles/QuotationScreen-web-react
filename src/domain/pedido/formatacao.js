@@ -7,6 +7,14 @@ function dataAtualErp() {
     return `${dia}/${mes}/${ano}`;
 }
 
+export function formatarDataEmissao(valor) {
+    return valor ? String(valor).slice(0, 10).split('-').reverse().join('/') : '—';
+}
+
+export function formatarStatusCotacao(valor) {
+    return ['Rascunho', 'Integrado', 'Integrado'][valor] ?? '—';
+}
+
 function apenasNumeros(valor) {
     return String(valor ?? '').replace(/\D/g, '');
 }

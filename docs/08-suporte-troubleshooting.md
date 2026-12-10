@@ -359,7 +359,7 @@ Depois consulte o controle Oracle e o ERP. Timeout significa resultado desconhec
 | Etapa | O que conferir |
 |---|---|
 | inicio | Corpo, unidade e sequencial da cotação |
-| consultar_cotacao | Resposta de EsPePedidos/:id e versão atual |
+| consultar_cotacao | Resposta do ORDS a `GET EsPePedidos` com cabeçalho `id` e versão atual |
 | montar_payload_erp | Dados da unidade e formatação do payload |
 | post_erp | Status e retorno do NL, seguido do registro de auditoria via ORDS |
 

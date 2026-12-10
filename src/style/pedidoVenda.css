@@ -8,6 +8,21 @@
     overflow-x: hidden;
     max-width: 100%;
 }
+.pedido-formulario {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.pedido-versao-acoes { flex-wrap: wrap; }
+.pedido-formulario:disabled :is(input, select, textarea) {
+    opacity: 1;
+    -webkit-text-fill-color: currentColor;
+}
 .pedido-card,
 .item-card,
 .obs-card,

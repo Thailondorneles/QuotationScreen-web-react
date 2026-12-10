@@ -12,34 +12,62 @@ export function extrairRegistros(data) {
         .map(normalizarPedido);
 }
 
-export async function listarPedidos(params) {
-    const { data } = await unimedApi.get('EsPePedidos', { params });
-    return { items: extrairRegistros(data), hasMore: Boolean(data?.hasMore) };
+async function consultarColecao({ id, ...params }, signal) {
+    const recurso = id == null ? 'EsPePedidos' : `EsPePedidos/${encodeURIComponent(id)}`;
+    const { data } = await unimedApi.get(recurso, { params, signal });
+    if (!Array.isArray(data?.items) || data.hasMore) throw new Error('A API retornou uma consulta de pedidos incompleta.');
+    return { items: extrairRegistros(data), secoes: data.secoes };
 }
 
-export async function listarTodosPedidos(params = {}) {
-    const items = [];
-    let hasMore;
-    do {
-        const pagina = await listarPedidos({ ...params, offset: items.length, limit: 500 });
-        if (pagina.hasMore && !pagina.items.length) {
-            throw new Error('A API retornou uma pagina vazia com mais pedidos pendentes.');
+export async function buscarPedidos(filtros = {}, signal) {
+    return (await consultarColecao(filtros, signal)).items;
+}
+
+async function consultarPedidoPorChave(id, versao, signal, incluirDados) {
+    try {
+        const { items: [pedido], secoes } = await consultarColecao(
+            { id, versao, ...(incluirDados && { incluirDados: 1 }) }, signal
+        );
+        if (!pedido) throw new Error('Cotação ou versão não encontrada.');
+        if (Number(pedido.numSeqPedido) !== Number(id) || (versao != null && Number(pedido.codVersCotacao) !== Number(versao))) {
+            throw new Error('A API retornou dados de outra cotação ou versão.');
         }
-        items.push(...pagina.items);
-        hasMore = pagina.hasMore;
-    } while (hasMore);
-    return items;
+        return { pedido, secoes };
+    } catch (error) {
+        if (error.response?.status === 404) throw new Error('Cotação ou versão não encontrada.');
+        throw error;
+    }
 }
 
-export async function consultarPedido(id) {
-    const { data } = await unimedApi.get(`EsPePedidos/${encodeURIComponent(id)}`);
-    const pedido = extrairRegistros(data).find(item => String(item.numSeqPedido) === String(id));
-    if (!pedido) throw new Error('Cotação não encontrada.');
-    return pedido;
+export async function consultarPedido(id, versao, signal) {
+    return (await consultarPedidoPorChave(id, versao, signal)).pedido;
+}
+
+export async function consultarPedidoCompleto(id, versao, signal) {
+    const { pedido, secoes } = await consultarPedidoPorChave(id, versao, signal, true);
+    const registrosPorRecurso = Object.fromEntries(Object.entries(secoes ?? {}).map(([recurso, secao]) => {
+        if (!Array.isArray(secao?.items)) return [recurso, { erro: secao?.erro || 'Dados da versão indisponíveis.' }];
+        const registros = extrairRegistros(secao);
+        if (registros.some(registro => Number(registro.numSeqPedido) !== Number(id) || Number(registro.codVersCotacao) !== Number(pedido.codVersCotacao))) {
+            return [recurso, { erro: 'A API retornou dados de outra cotação ou versão.' }];
+        }
+        return [recurso, { registros }];
+    }));
+    return { pedido, secoes: registrosPorRecurso };
+}
+
+export async function salvarNovaVersaoPedido(id, dados) {
+    const { data } = await unimedApi.post(`EsPePedidos/${encodeURIComponent(id)}/versoes`, dados);
+    if (Number(data?.numSeqPedido) !== Number(id) || !Number.isSafeInteger(data?.versaoAtual)) {
+        throw new Error('A API não confirmou a gravação da nova versão.');
+    }
+    return data;
 }
 
 export async function excluirPedido(id) {
-    const { data, status } = await unimedApi.delete(`EsPePedidos/${encodeURIComponent(id)}`, { data: {} });
+    if (!['number', 'string'].includes(typeof id) || !/^\d+$/.test(String(id)) ||
+        !Number.isSafeInteger(Number(id)) || Number(id) < 1) throw new Error('Informe um sequencial de pedido válido.');
+    const { data, status } = await unimedApi.delete(`EsPePedidos/${encodeURIComponent(id)}`);
     if (typeof data === 'string' && /<!doctype|<html/i.test(data)) {
         throw new Error('A API retornou uma página HTML em vez da confirmação de exclusão.');
     }
@@ -52,7 +80,7 @@ export async function excluirPedido(id) {
 export async function salvarCabecalhoPedido(payload) {
     try {
         const { data } = await unimedApi.post('EsPePedidosIns', payload);
-        if (data?.sucesso === false || data?.erro) throw new Error(data.erro || 'Não foi possível salvar a cotação.');
+        if (data?.success === false || data?.sucesso === false || data?.erro) throw new Error(data.erro || 'Não foi possível salvar a cotação.');
         if (typeof data === 'string' && /<!doctype|<html/i.test(data)) throw new Error('A API retornou uma página HTML em vez da confirmação de gravação.');
         return data;
     } catch (error) {

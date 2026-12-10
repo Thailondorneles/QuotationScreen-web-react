@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import FiltroColunaPedidos from '../components/FiltroColunaPedidos';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { listarTodosPedidos } from '../services/pedidosWeb';
+import { buscarPedidos } from '../services/pedidosWeb';
+import { HistoricoVersoesPedido } from '../components/pedido/HistoricoVersoesPedido';
+import { formatarDataEmissao, formatarStatusCotacao } from '../domain/pedido/formatacao';
 import '../style/pedidoVenda.css';
 import '../style/pedidos.css';
 
@@ -21,36 +23,40 @@ const COLUNAS = [
 ];
 const normalizarTexto = valor => String(valor).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 function valorColuna(pedido, campo) {
-    if (campo === 'statusCotacao') return ['Rascunho', 'Integrado', 'Integrado'][pedido[campo]] ?? '—';
-    if (campo === 'dtaEmissao') return pedido[campo] ? String(pedido[campo]).slice(0, 10).split('-').reverse().join('/') : '—';
+    if (campo === 'statusCotacao') return formatarStatusCotacao(pedido[campo]);
+    if (campo === 'dtaEmissao') return formatarDataEmissao(pedido[campo]);
     return String(pedido[campo] ?? '').trim() || '—';
 }
 
 export function Pedidos() {
     const navigate = useNavigate();
-    const { search } = useLocation();
-    const [pagina, setPagina] = useState(0);
+    const { search, state } = useLocation();
+    const consultaSalva = state?.consultaPedidos;
+    const [pagina, setPagina] = useState(consultaSalva?.pagina ?? 0);
     const [atualizacao, setAtualizacao] = useState(0);
-    const [periodo, setPeriodo] = useState(periodoPadrao);
+    const [periodo, setPeriodo] = useState(() => consultaSalva?.periodo ?? periodoPadrao());
     const [periodoConsulta, setPeriodoConsulta] = useState(periodo);
     const [pedidos, setPedidos] = useState([]);
-    const [filtros, setFiltros] = useState({});
-    const pedidosFiltrados = useMemo(() => pedidos.filter(pedido => COLUNAS.every(([campo]) => {
-        if (campo === 'dtaEmissao') {
-            const { de, ate } = filtros[campo] || {};
-            if (!de && !ate) return true;
-            const data = String(pedido[campo] || '').slice(0, 10);
-            return !!data && (!de || data >= de) && (!ate || data <= ate);
-        }
-        return normalizarTexto(valorColuna(pedido, campo)).includes(normalizarTexto(filtros[campo] || ''));
-    })), [pedidos, filtros]);
+    const [filtros, setFiltros] = useState(consultaSalva?.filtros ?? {});
+    const valoresColunas = useMemo(() => Object.fromEntries(COLUNAS
+        .filter(([campo]) => campo !== 'dtaEmissao')
+        .map(([campo]) => [campo, [...new Set(pedidos.map(pedido => valorColuna(pedido, campo)))]
+            .sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }))])), [pedidos]);
+    const pedidosFiltrados = useMemo(() => pedidos.filter(pedido => COLUNAS.every(([campo]) =>
+        campo === 'dtaEmissao' || normalizarTexto(valorColuna(pedido, campo)).includes(normalizarTexto(filtros[campo] || ''))
+    )), [pedidos, filtros]);
+    const dtaInicio = [periodoConsulta.de, filtros.dtaEmissao?.de].filter(Boolean).sort().pop();
+    const dtaFim = [periodoConsulta.ate, filtros.dtaEmissao?.ate].filter(Boolean).sort()[0];
     const totalPaginas = Math.ceil(pedidosFiltrados.length / PEDIDOS_POR_PAGINA);
     const inicio = pagina * PEDIDOS_POR_PAGINA;
     const pedidosPagina = pedidosFiltrados.slice(inicio, inicio + PEDIDOS_POR_PAGINA);
-    useEffect(() => { setPagina(v => Math.min(v, Math.max(0, totalPaginas - 1))); }, [totalPaginas]);
     const [carregando, setCarregando] = useState(true);
+    useEffect(() => {
+        if (!carregando) setPagina(v => Math.min(v, Math.max(0, totalPaginas - 1)));
+    }, [carregando, totalPaginas]);
     const [erro, setErro] = useState('');
     const [menu, setMenu] = useState(null);
+    const [historico, setHistorico] = useState(null);
     const menuRef = useRef(null);
     const linhaRef = useRef(null);
     useEffect(() => {
@@ -82,47 +88,64 @@ export function Pedidos() {
         const rect = event.currentTarget.getBoundingClientRect();
         setMenu({ pedido,
             x: Math.max(8, Math.min(event.clientX || rect.left, window.innerWidth - 208)),
-            y: Math.max(8, Math.min(event.clientY || rect.bottom, window.innerHeight - 60))
+            y: Math.max(8, Math.min(event.clientY || rect.bottom, window.innerHeight - 80))
         });
     }
     useEffect(() => {
-        let ativo = true;
+        const controller = new AbortController();
         setCarregando(true);
         setMenu(null);
         setErro('');
-        listarTodosPedidos({
-            dataInicio: periodoConsulta.de.split('-').reverse().join('/'),
-            dataFim: periodoConsulta.ate.split('-').reverse().join('/')
-        }).then(resultado => {
-            if (ativo) {
-                setPedidos(resultado);
-                setPagina(v => Math.min(v, Math.max(0, Math.ceil(resultado.length / PEDIDOS_POR_PAGINA) - 1)));
+        async function carregar() {
+            try {
+                if (controller.signal.aborted) return;
+                const resultado = dtaInicio && dtaFim && dtaInicio > dtaFim ? [] :
+                    await buscarPedidos({ dtaInicio, dtaFim }, controller.signal);
+                if (!controller.signal.aborted) setPedidos(resultado);
+            } catch (error) {
+                if (!controller.signal.aborted) setErro(error.response?.data?.erro || 'Não foi possível carregar os pedidos.');
+            } finally {
+                if (!controller.signal.aborted) setCarregando(false);
             }
-        }).catch(() => { if (ativo) setErro('Não foi possível carregar os pedidos.'); })
-            .finally(() => { if (ativo) setCarregando(false); });
-        return () => { ativo = false; };
-    }, [atualizacao, periodoConsulta]);
+        }
+        Promise.resolve().then(carregar);
+        return () => controller.abort();
+    }, [atualizacao, dtaInicio, dtaFim]);
+
+    const periodoInvalido = periodo.de && periodo.ate && periodo.de > periodo.ate;
+    function abrirCadastro(id, versao) {
+        const caminho = id == null ? '/pedido' : `/pedido/${id}${versao == null ? '' : `/versoes/${versao}`}`;
+        navigate(`${caminho}${search}`, { state: { ...state, consultaPedidos: { periodo: periodoConsulta, filtros, pagina } } });
+    }
     return <div className="pedido-venda-container"><div className="pedido-card">
         <h2 className="pedido-title">Pedidos</h2>
         <form className="pedidos-periodo" onSubmit={event => {
             event.preventDefault();
-            if (!periodo.de || !periodo.ate || periodo.de > periodo.ate) return;
+            if (periodoInvalido) return;
             setPagina(0);
             setPeriodoConsulta({ ...periodo });
         }}>
             <label>Data inicial
-                <input type="date" required value={periodo.de} max={periodo.ate || undefined}
+                <input type="date" value={periodo.de} max={periodo.ate || undefined}
                     onChange={event => setPeriodo(anterior => ({ ...anterior, de: event.target.value }))} />
             </label>
             <label>Data final
-                <input type="date" required value={periodo.ate} min={periodo.de || undefined}
+                <input type="date" value={periodo.ate} min={periodo.de || undefined}
                     onChange={event => setPeriodo(anterior => ({ ...anterior, ate: event.target.value }))} />
             </label>
-            <button type="submit" className="btn-adicionar" disabled={carregando}>Buscar</button>
+            <button type="submit" className="btn-adicionar" disabled={carregando || !!periodoInvalido}>Buscar</button>
+            <button type="button" className="btn-adicionar" onClick={() => {
+                const vazio = { de: '', ate: '' };
+                setPeriodo(vazio);
+                setPeriodoConsulta(vazio);
+                setFiltros(anteriores => ({ ...anteriores, dtaEmissao: undefined }));
+                setPagina(0);
+            }}>Limpar datas</button>
         </form>
+        {periodoInvalido && <p role="alert">A data inicial deve ser anterior ou igual à data final.</p>}
         <div className="pedidos-toolbar">
         <div className="obs-footer pedidos-acoes">
-            <button className="btn-adicionar" onClick={() => navigate(`/pedido${search}`)}>Nova cotação</button>
+            <button className="btn-adicionar" onClick={() => abrirCadastro()}>Nova cotação</button>
             <button className="btn-adicionar" disabled={carregando} onClick={() => setAtualizacao(v => v + 1)}>Atualizar</button>
         </div>
         <div className="pedidos-paginacao">
@@ -136,13 +159,11 @@ export function Pedidos() {
         </div>
         </div>
         {erro && <p role="alert">{erro}</p>}
-        {carregando ? <p>Carregando pedidos...</p> : !erro && <div className="itens-table-wrapper">
+        {carregando ? <p>Carregando pedidos...</p> : !erro && <div className="itens-table-wrapper pedidos-tabela-scroll">
             <table className="itens-grid pedidos-grid"><thead><tr>
                 {COLUNAS.map(([campo, titulo]) => <th key={campo}>
                     <FiltroColunaPedidos titulo={titulo} filtro={filtros[campo] || ''} intervaloData={campo === 'dtaEmissao'}
-                        valores={[...new Set(pedidos.map(pedido => valorColuna(pedido, campo)))]
-                            .filter(valor => normalizarTexto(valor).includes(normalizarTexto(filtros[campo] || '')))
-                            .sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }))}
+                        valores={valoresColunas[campo]?.filter(valor => normalizarTexto(valor).includes(normalizarTexto(filtros[campo] || '')))}
                         onChange={valor => {
                             setFiltros(anteriores => ({ ...anteriores, [campo]: valor }));
                             setPagina(0);
@@ -167,8 +188,15 @@ export function Pedidos() {
         {menu && <div ref={menuRef} role="menu" aria-label={`Cotação ${menu.pedido.numSeqPedido}`}
             className="pedidos-menu" style={{ left: menu.x, top: menu.y }}
             onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}>
-            <button type="button" role="menuitem" onClick={() => navigate(`/pedido/${menu.pedido.numSeqPedido}${search}`)}>Cadastro</button>
+            <button type="button" role="menuitem" onClick={() => abrirCadastro(menu.pedido.numSeqPedido)}>Cadastro</button>
+            <button type="button" role="menuitem" onClick={() => {
+                setHistorico(menu.pedido.numSeqPedido);
+                setMenu(null);
+            }}>Histórico de versões</button>
         </div>}
+        {historico != null && <HistoricoVersoesPedido id={historico}
+            onSelecionar={versao => abrirCadastro(historico, versao)}
+            onFechar={() => { setHistorico(null); requestAnimationFrame(() => linhaRef.current?.focus()); }} />}
 
     </div></div>;
 }

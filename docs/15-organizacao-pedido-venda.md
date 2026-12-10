@@ -32,8 +32,8 @@ Os módulos de ações estão separados em `clientes`, `operacoes`, `precificaca
 - A ordem, os corpos, as dependências e as funções de cancelamento dos efeitos foram preservados. A restauração de uma cotação continua protegida por `clienteRestaurado` para não substituir os dados salvos pelos padrões do cliente.
 - Referências de cache, `nextId`, `nextNumItem` e `recalculoClienteId` continuam pertencendo à mesma instância da cotação.
 - `components/pedido/estilos.js` mantém a ordem original de carregamento dos estilos. Alterar essa ordem pode modificar a precedência de seletores globais.
-- O salvamento grava o cabeçalho e depois todos os itens por `EsPeItensIns`, inclusive unidades desmarcadas. O POST substitui a lista inteira e a API gerencia a versão atual. Falhas nos itens impedem sair da tela ou iniciar a integração; o cabeçalho já gravado permanece para uma nova tentativa.
-- `services/itensPedidoWeb.js` consulta `EsPeItens/:numSeqPedido` com paginação. `acoes/carregarItensCotacao.js` recupera cadastros, preserva quantidade, preço, custo cotado e seleção salvos e ordena por `numItem`. Em seguida, `useTributacaoOracle` consulta preços e impostos em lote. Os contadores são restaurados para que novos produtos não reutilizem números existentes.
+- O salvamento grava o cabeçalho e depois todos os itens por `POST EsPeItens`, inclusive unidades desmarcadas. O POST substitui a lista inteira e a API gerencia a versão atual. Falhas nos itens impedem sair da tela ou iniciar a integração; o cabeçalho já gravado permanece para uma nova tentativa.
+- O Express lê a composição da cotação com os cabeçalhos `id` e `versao` no ORDS. `acoes/carregarItensCotacao.js` recupera cadastros, preserva quantidade, preço, custo cotado e seleção salvos e ordena por `numItem`. `useTributacaoOracle` é usado no cadastro editável. Os contadores são restaurados para que novos produtos não reutilizem números existentes. [Histórico e criação de uma nova versão](18-consulta-e-historico-pedidos.md)
 - `domain/pedido/itensPersistencia.js` monta o JSON de todas as alternativas. O preço original da lista é capturado em `acoes/precificacao.js` antes da negociação. Fretes, observações e endereços ainda dependem de suas próprias APIs de persistência.
 
 ## Verificação da separação
@@ -43,7 +43,7 @@ Os módulos de ações estão separados em `clientes`, `operacoes`, `precificaca
 - `useConfirmarSaida` compara as entradas com o estado inicial carregado ou a última gravação bem-sucedida. Usa o bloqueio do React Router para Voltar/navegação interna e `beforeunload` para fechar, recarregar ou sair para outro site. O navegador define a mensagem nesse último caso.
 - A restauração consulta cadastros do cabeçalho e itens em paralelo; catálogo e detalhes dos produtos também são independentes. A paginação do catálogo permanece necessária enquanto não houver uma consulta de cadastro por códigos. Os cálculos por item mantêm a concorrência limitada existente.
 
-- Salvar ou integrar grava primeiro o cabeçalho (`EsPePedidosIns`, status 0) e sincroniza todos os itens (`EsPeItensIns`). Uma falha nessa etapa impede o envio ao NL.
+- Salvar ou integrar grava primeiro o cabeçalho (`EsPePedidosIns`, status 0) e sincroniza todos os itens (`POST EsPeItens`). Uma falha nessa etapa impede o envio ao NL.
 - Após o envio, `ConsultaPedidosSeq` recupera número e complemento das unidades. A consulta aguarda as unidades esperadas e preserva os retornos parciais.
 - `POST EsPePedidos/integracao` recebe somente `numSeqPedido`, `numPedidoMatriz` e `numPedidoFilial`. Os números completos são strings como `"85432/1"`; unidade sem pedido recebe `null`. A API deve gravar esses valores e definir status 1. O cabeçalho não é reenviado após o NL.
 - Falhas parciais registram os números disponíveis e mostram a pendência. A tela só anuncia conclusão depois de confirmar número e complemento. O Express já encaminha `POST EsPePedidos/integracao`.

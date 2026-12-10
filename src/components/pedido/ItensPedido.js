@@ -147,7 +147,7 @@ export function ItensPedido({
     }
 
     const recalculando = seqEmSimulacao != null || statusTributacao === 'calculando';
-    const situacaoCalculo = recalculando ? 'Recalculando…' : statusTributacao === 'erro' ? 'Falha no cálculo' : 'Pendente';
+    const situacaoCalculo = statusTributacao === 'historico' ? '—' : recalculando ? 'Recalculando…' : statusTributacao === 'erro' ? 'Falha no cálculo' : 'Pendente';
     const moedaCalculada = valor => valor == null ? situacaoCalculo : format.moeda(valor);
     const percentualCalculado = (valor, casas) => valor == null ? '—' : format.percentual(valor, casas);
 
@@ -244,6 +244,10 @@ export function ItensPedido({
                 <IoInformationOutline className="icon info-icon" />
                 <div className="tooltip-info">
                     <strong>Detalhes do Item</strong>
+                    {statusTributacao === 'historico' && <div className="tip-linha">
+                        <span className="tip-nome">Custo cotado:</span>
+                        <span className="tip-valor">{moedaCalculada(item.vlrMedio)}</span>
+                    </div>}
                     {valores.motivoIvaPendente && <div className="tip-linha">
                         <span className="tip-nome">IVA pendente</span>
                         <span className="tip-valor">{MOTIVOS_IVA[valores.motivoIvaPendente] || valores.motivoIvaPendente}</span>

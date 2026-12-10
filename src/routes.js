@@ -19,6 +19,7 @@ export const routes = createBrowserRouter([
             { path: "/demanda-contratos", element: <DemandaContratos /> },
             { path: "/pedido", element: <PedidoVenda key="novo" /> },
             { path: "/pedido/:numSeqPedido", element: <PedidoVenda key="salvo" /> },
+            { path: "/pedido/:numSeqPedido/versoes/:versao", element: <PedidoVenda key="versao" /> },
             {   
                 path: "/conf",
                 element: <Configuracoes/>

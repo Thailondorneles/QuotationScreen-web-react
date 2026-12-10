@@ -1,16 +1,7 @@
-import { consultarItensPedido } from '../../../services/itensPedidoWeb';
 import { getItens, getItensDetalhados } from '../../../services/itens';
 import { mapComConcorrencia } from '../../../utils/mapComConcorrencia';
 
-export async function carregarItensCotacao(pedido, buscarDadosItem, estaAtivo = () => true) {
-    let registros = await consultarItensPedido(pedido.numSeqPedido);
-    const versoes = new Set(registros.filter(r => r.codVersCotacao != null).map(r => String(r.codVersCotacao)));
-    if (versoes.size) {
-        if (pedido.codVersCotacao == null && versoes.size > 1) {
-            throw new Error('A consulta retornou itens de várias versões sem identificar a versão do cabeçalho.');
-        }
-        if (pedido.codVersCotacao != null) registros = registros.filter(r => r.codVersCotacao == null || String(r.codVersCotacao) === String(pedido.codVersCotacao));
-    }
+export async function carregarItensCotacao(pedido, registros, buscarDadosItem, { estaAtivo = () => true, historico = false } = {}) {
     if (!registros.length) return [];
 
     const grupos = new Map();
@@ -64,8 +55,8 @@ export async function carregarItensCotacao(pedido, buscarDadosItem, estaAtivo = 
 
     const linhas = [...grupos].sort(([a], [b]) => a - b).flatMap(([numItem, grupo], indice) => {
         const primeiro = [...grupo.values()][0];
-        const cadastro = catalogo.get(String(primeiro.codItem));
-        const detalhe = detalhes.get(String(primeiro.codItem));
+        const cadastro = catalogo.get(String(primeiro.codItem)) ?? (historico ? { cod_item: primeiro.codItem } : null);
+        const detalhe = detalhes.get(String(primeiro.codItem)) ?? (historico ? {} : null);
         if (!cadastro || !detalhe) throw new Error(`Não foi possível recuperar o cadastro do produto ${primeiro.codItem}. A cotação não será carregada parcialmente.`);
         return [201, 203].map((unidade, indiceUnidade) => ({
             salvo: grupo.get(unidade),
@@ -81,7 +72,7 @@ export async function carregarItensCotacao(pedido, buscarDadosItem, estaAtivo = 
                 principiosAtivos: cadastro.principios_ativos,
                 marca: cadastro.cod_completo,
                 qtdMultiplo: detalhe.qtd_multiplo ?? cadastro.qtd_multiplo ?? 1,
-                quantidade: grupo.get(unidade)?.qtdNegociada ?? primeiro.qtdNegociada ?? '',
+                quantidade: grupo.get(unidade)?.qtdNegociada ?? (historico ? '' : primeiro.qtdNegociada ?? ''),
                 selecionado: Number(grupo.get(unidade)?.indSelecionado) === 1,
                 valorFrete: 0,
                 sobraDesejada: null
@@ -91,7 +82,7 @@ export async function carregarItensCotacao(pedido, buscarDadosItem, estaAtivo = 
 
     const resultados = await mapComConcorrencia(linhas, 3, async ({ item, salvo, detalhe }) => {
         if (!estaAtivo()) return null;
-        const dados = await buscarDadosItem(item, {
+        const dados = historico ? { pesoBruto: detalhe.qtd_peso_bruto, qtdM3: detalhe.qtd_m3 } : await buscarDadosItem(item, {
             clienteAtual: { cod_pessoa: pedido.codCliente },
             detalheItem: detalhe
         });

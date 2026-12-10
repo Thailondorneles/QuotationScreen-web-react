@@ -1,12 +1,19 @@
 import { reservarSequenciaPedido } from '../../../services/sequenciaPedido';
 import { dataCargaParaIso } from "../../../utils/dataCarga";
-import { salvarCabecalhoPedido, excluirPedido } from "../../../services/pedidosWeb";
+import { salvarCabecalhoPedido, salvarNovaVersaoPedido, excluirPedido } from "../../../services/pedidosWeb";
 import { salvarItensPedido } from '../../../services/itensPedidoWeb';
 import { montarItensPersistencia } from '../../../domain/pedido/itensPersistencia';
 import { salvarObservacoesPedido } from '../../../services/observacoesPedidoWeb';
 import { montarObservacoesPersistencia } from '../../../domain/pedido/observacoesPersistencia';
 import { montarEnderecoPersistencia } from '../../../domain/pedido/enderecoPersistencia';
 import { salvarEnderecoPedido } from '../../../services/enderecoPedidoWeb';
+
+function gerarChaveVersao() {
+    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const hexadecimal = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return [8, 12, 16, 20, 32].map((fim, indice) => hexadecimal.slice([0, 8, 12, 16, 20][indice], fim)).join('-');
+}
 
 // Recebe os dados e callbacks do render atual; não mantém estado próprio.
 export function criarAcoesPersistencia({
@@ -93,9 +100,12 @@ export function criarAcoesPersistencia({
     setModalSucesso,
     nextId,
     nextNumItem,
-    limparEnderecoCep
+    limparEnderecoCep,
+    versaoRota,
+    criandoVersao,
+    novaVersaoPendente
 }) {
-    async function persistirCabecalho(alteracoes = {}) {
+    function montarCabecalho(alteracoes = {}) {
         if (!cliente?.cod_pessoa || !operacao?.cod_oper || !CondPgto?.cod_cond_pgto) {
             throw new Error('Informe cliente, operação e condição de pagamento para salvar.');
         }
@@ -104,9 +114,8 @@ export function criarAcoesPersistencia({
         const valorFrete = Number(textoFrete.includes(',') ? textoFrete.replace(/\./g, '').replace(',', '.') : textoFrete);
         if (!Number.isFinite(valorFrete) || valorFrete < 0) throw new Error('Informe uma cobrança de frete válida.');
         if (dataCargaDigitada && !dataCargaParaIso(dataCargaDigitada)) throw new Error('Informe uma data da carga válida no formato dd/mm/aaaa.');
-        if (!sequenciaPedido.current) sequenciaPedido.current = await reservarSequenciaPedido();
         const anterior = cabecalhoSalvo.current || {};
-        const payload = {
+        return {
             numSeqPedido: sequenciaPedido.current,
             numPedidoMatriz: null,
             numPedidoFilial: null,
@@ -126,28 +135,42 @@ export function criarAcoesPersistencia({
             codPosicaoFilial: anterior.codPosicaoFilial ?? 22,
             ...alteracoes
         };
+    }
+
+    async function persistirCabecalho(alteracoes) {
+        if (versaoRota != null) throw new Error('Abra o cadastro atual para salvar diretamente a cotação.');
+        const payload = montarCabecalho(alteracoes);
+        if (!sequenciaPedido.current) sequenciaPedido.current = await reservarSequenciaPedido();
+        payload.numSeqPedido = sequenciaPedido.current;
         await salvarCabecalhoPedido(payload);
         cabecalhoSalvo.current = payload;
         return payload.numSeqPedido;
     }
 
-    async function persistirPedido() {
-        if (sequenciaPedido.current && assinaturaSalva.current === assinaturaAtual) {
-            return sequenciaPedido.current;
-        }
+    function montarComposicao() {
         const itens = montarItensPersistencia(itensPedido);
         const endereco = montarEnderecoPersistencia({
             codCepDigitado, codUfDigitado, codCidadeDigitado, tipoLogradouroSelecionado,
             logradouroDigitado, numeroEnderecoDigitado, complementoEnderecoDigitado,
             bairroDigitado, referenciaEnderecoDigitado
         }, getCodigoTipoLogradouro);
+        return {
+            itens,
+            observacoes: montarObservacoesPersistencia(observacoes),
+            endereco: Object.values(endereco).some(valor => valor != null) ? endereco : null
+        };
+    }
+
+    async function persistirPedido() {
+        if (versaoRota != null) throw new Error('Abra o cadastro atual antes de enviar o pedido ao ERP.');
+        if (sequenciaPedido.current && assinaturaSalva.current === assinaturaAtual) {
+            return sequenciaPedido.current;
+        }
+        const { itens, observacoes, endereco } = montarComposicao();
         const numSeqPedido = await persistirCabecalho();
         await salvarItensPedido({ numSeqPedido, itens });
-        await salvarObservacoesPedido({
-            numSeqPedido,
-            observacoes: montarObservacoesPersistencia(observacoes)
-        });
-        if (Object.values(endereco).some(valor => valor != null)) {
+        await salvarObservacoesPedido({ numSeqPedido, observacoes });
+        if (endereco) {
             await salvarEnderecoPedido({ numSeqPedido, endereco });
         }
         assinaturaSalva.current = assinaturaAtual;
@@ -155,13 +178,25 @@ export function criarAcoesPersistencia({
     }
 
     async function salvarCotacao() {
-        if (operacaoPersistencia.current) return;
+        if (operacaoPersistencia.current || (versaoRota != null && !criandoVersao)) return;
         operacaoPersistencia.current = true;
         setLoading(true);
         try {
-            await persistirPedido();
-            navigate(`/pedidos${location.search}`);
+            if (criandoVersao) {
+                const id = sequenciaPedido.current;
+                novaVersaoPendente.current ??= {
+                    chave: gerarChaveVersao(), versaoOrigem: versaoRota, cabecalho: montarCabecalho(), ...montarComposicao()
+                };
+                await salvarNovaVersaoPedido(id, novaVersaoPendente.current);
+                novaVersaoPendente.current = null;
+                assinaturaSalva.current = assinaturaAtual;
+                navigate(`/pedido/${id}${location.search}`, { state: location.state });
+            } else {
+                await persistirPedido();
+                navigate(`/pedidos${location.search}`, { state: location.state });
+            }
         } catch (error) {
+            if (criandoVersao && [400, 401, 403, 404].includes(error.response?.status)) novaVersaoPendente.current = null;
             setModalErro({ aberto: true, mensagem: error.response?.data?.erro || error.message });
         } finally {
             operacaoPersistencia.current = false;
@@ -170,19 +205,19 @@ export function criarAcoesPersistencia({
     }
 
     function novaCotacao() {
-        navigate(`/pedidos${location.search}`);
+        navigate(`/pedidos${location.search}`, { state: location.state });
     }
 
     async function excluirCotacao() {
         const id = sequenciaPedido.current;
-        if (!id || operacaoPersistencia.current) return;
-        if (!window.confirm(`Deseja realmente excluir o pedido ${id}? Esta ação não pode ser desfeita.`)) return;
+        if (!id || versaoRota != null || operacaoPersistencia.current) return;
+        if (!window.confirm(`Deseja excluir o pedido ${id} e todas as suas versões? Esta ação não pode ser desfeita.`)) return;
         operacaoPersistencia.current = true;
         setLoading(true);
         try {
             await excluirPedido(id);
             assinaturaSalva.current = assinaturaAtual;
-            navigate(`/pedidos${location.search}`);
+            navigate(`/pedidos${location.search}`, { state: location.state });
         } catch (error) {
             setModalErro({
                 aberto: true,

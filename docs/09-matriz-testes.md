@@ -544,3 +544,15 @@ Para cada execução, guardar:
 - número dos pedidos criados em homologação;
 - evidência de mensagens de aprovação e erro;
 - lista de limitações reproduzidas.
+
+## 27. Consulta e histórico de pedidos
+
+| Cobertura | Teste automatizado | Validação no ORDS de homologação |
+| --- | --- | --- |
+| Coleção, última versão, versão explícita, histórico, período aberto e fechado | Sem filtros, cada filtro em separado, prioridade de versão, fim de dia, último registro global e datas inválidas | Conferir resultado com datas e ordenação do Oracle |
+| Busca existente | Colunas, formato, filtros combinados, limpeza e paginação | Verificar volume sem datas e aliases da coleção publicada |
+| Histórico | Versões em ordem decrescente, retorno ao cadastro, somente leitura e descarte de respostas antigas | Comparar as três seções com os registros persistidos por versão |
+| Exclusão | Confirmação de todas as versões, bloqueio por versão ou falta de ID, status ORDS e preservação dos filtros | Usar pedidos próprios e confirmar remoção dos dependentes e preservação do log |
+| Criação, edição e integração | Sessão, gravações, envio e repetição no Express com serviços simulados | Usar ORDS e ERP de homologação e verificar as permissões de duas contas |
+
+[Contrato e massa de validação de pedidos](18-consulta-e-historico-pedidos.md)

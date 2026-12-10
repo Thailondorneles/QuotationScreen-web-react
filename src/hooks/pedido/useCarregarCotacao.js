@@ -1,19 +1,20 @@
 import { dataCargaParaBr } from "../../utils/dataCarga";
-import { consultarPedido } from "../../services/pedidosWeb";
+import { consultarPedidoCompleto } from "../../services/pedidosWeb";
 import { useEffect } from 'react';
 import { getRepresentantesByIdCliente } from "../../services/representantes.js";
 import { getClienteByFilter, getClienteDetalhado } from "../../services/clientes.js";
 import { getCondPgtoByFilter } from "../../services/condPgto.js";
 import { getOperacoesByFilter } from "../../services/operacoes.js";
 import { carregarItensCotacao } from './acoes/carregarItensCotacao';
-import { consultarObservacoesPedido } from '../../services/observacoesPedidoWeb';
-import { consultarEnderecoPedido } from '../../services/enderecoPedidoWeb';
+import { mapearObservacoesPedido } from '../../services/observacoesPedidoWeb';
+import { selecionarEnderecoPedido } from '../../services/enderecoPedidoWeb';
 import { getTodosTiposLogradouro } from '../../services/tipLogradouro';
 import { getCidadesByFilter } from '../../services/cidades';
 import { getUfByFilter } from '../../services/uf';
 
 export function useCarregarCotacao({
     idRota,
+    versaoRota,
     parametrosProntos,
     buscarDadosItem,
     setItensPedido,
@@ -62,32 +63,42 @@ export function useCarregarCotacao({
 }) {
     useEffect(() => {
         if (!idRota || !parametrosProntos) return;
+        const controller = new AbortController();
         let ativo = true;
         assinaturaSalva.current = null;
         setCarregandoPedido(true);
         setErroCarregamentoPedido('');
         async function carregar() {
             try {
-                const pedido = await consultarPedido(idRota);
+                if (!ativo) return;
+                const { pedido, secoes } = await consultarPedidoCompleto(idRota, versaoRota, controller.signal);
+                if (!ativo) return;
+                const historico = versaoRota != null;
+                const obter = (recurso, nome) => {
+                    const secao = secoes[recurso];
+                    if (!secao?.registros) throw new Error(secao?.erro || `Não foi possível carregar ${nome} da cotação.`);
+                    return secao.registros;
+                };
+                const registrosItens = obter('EsPeItens', 'os itens');
+                const observacoes = mapearObservacoesPedido(obter('EsPeObservacoes', 'as observações'));
+                const endereco = selecionarEnderecoPedido(obter('EsPeEnderecos', 'o endereço'));
                 const buscar = async (promessa, campo, codigo) => {
                     if (codigo == null) return null;
                     const resposta = await promessa;
                     return resposta.data?.items?.find(item => String(item[campo]) === String(codigo)) || null;
                 };
-                const [cadastros, itens, observacoes, dadosEndereco] = await Promise.all([
+                const [cadastros, itens, dadosEndereco] = await Promise.all([
                     Promise.all([
                     buscar(getClienteByFilter({ filtro: pedido.codCliente }), 'cod_pessoa', pedido.codCliente),
-                    getClienteDetalhado({ codPessoa: pedido.codCliente }),
+                    historico ? null : getClienteDetalhado({ codPessoa: pedido.codCliente }),
                     pedido.codRep == null ? null : buscar(getRepresentantesByIdCliente({ cliente: pedido.codCliente, representante: pedido.codRep }), 'cod_pessoa_rep', pedido.codRep),
                     buscar(getOperacoesByFilter({ filtro: pedido.codOper }), 'cod_oper', pedido.codOper),
                     buscar(getCondPgtoByFilter({ filtro: pedido.codCondPgto }), 'cod_cond_pgto', pedido.codCondPgto),
                     pedido.codClienteRemessa == null ? null : buscar(getClienteByFilter({ filtro: pedido.codClienteRemessa }), 'cod_pessoa', pedido.codClienteRemessa),
                     pedido.codOperRemessa == null ? null : buscar(getOperacoesByFilter({ filtro: pedido.codOperRemessa }), 'cod_oper', pedido.codOperRemessa)
                     ]),
-                    carregarItensCotacao(pedido, buscarDadosItem, () => ativo),
-                    consultarObservacoesPedido(pedido.numSeqPedido),
+                    carregarItensCotacao(pedido, registrosItens, buscarDadosItem, { estaAtivo: () => ativo, historico }),
                     (async () => {
-                        const endereco = await consultarEnderecoPedido(pedido);
                         if (!endereco) return null;
                         const [tipos, cidade, uf] = await Promise.all([
                             getTodosTiposLogradouro(),
@@ -99,7 +110,8 @@ export function useCarregarCotacao({
                         return { endereco, tipos, tipo, cidade, uf };
                     })()
                 ]);
-                const [cli, detalhes, rep, oper, cond, remessa, operRemessa] = cadastros;
+                const [cadastroCliente, detalhes, rep, oper, cond, remessa, operRemessa] = cadastros;
+                const cli = cadastroCliente ?? (historico ? { cod_pessoa: pedido.codCliente, des_pessoa: pedido.desPessoa } : null);
                 if (!ativo) return;
                 if (!cli) throw new Error('O cliente salvo nao foi encontrado no cadastro.');
                 nextId.current = Math.max(0, ...itens.map(item => item.seq)) + 1;
@@ -125,7 +137,7 @@ export function useCarregarCotacao({
                 cabecalhoSalvo.current = pedido;
                 clienteRestaurado.current = cli;
                 setCliente(cli);
-                const detalhe = detalhes.data?.items?.[0] || {};
+                const detalhe = detalhes?.data?.items?.[0] || {};
                 setClienteDetalhado({
                     ...detalhe,
                     des_consultor: Object.prototype.hasOwnProperty.call(pedido, 'desConsultor')
@@ -135,7 +147,7 @@ export function useCarregarCotacao({
                 setPrazoMedioVenda(detalhe.pmv ?? null);
                 setCreditoCliente({ atingido: detalhe.atingido ?? null, limiteMensal: detalhe.vlr_lim_mensal ?? null, titulosVencidos: detalhe.qtd_titulos_vencidos ?? null });
                 setCodClienteDigitado(String(pedido.codCliente));
-                setRepresentante(rep || (pedido.codRep == null ? null : { cod_pessoa_rep: pedido.codRep }));
+                setRepresentante(rep || (pedido.codRep == null ? null : { cod_pessoa_rep: pedido.codRep, des_pessoa: pedido.desRepresentante }));
                 setCodRepresentanteDigitado(pedido.codRep ?? '');
                 setOperacao(oper || { cod_oper: pedido.codOper });
                 setCodOperacaoDigitado(pedido.codOper);
@@ -158,7 +170,7 @@ export function useCarregarCotacao({
                 if (ativo) setCarregandoPedido(false);
             }
         }
-        carregar();
-        return () => { ativo = false; };
-    }, [idRota, parametrosProntos]);
+        Promise.resolve().then(carregar);
+        return () => { ativo = false; controller.abort(); };
+    }, [idRota, versaoRota, parametrosProntos]);
 }

@@ -36,6 +36,7 @@
     background: transparent;
     color: inherit;
     font: inherit;
+    white-space: nowrap;
     cursor: pointer;
 }
 .pedidos-filtro-cabecalho.ativo span { color: #ffd166; }
@@ -133,6 +134,7 @@
 .itens-grid.pedidos-grid thead th { padding: 9px 10px; }
 .itens-grid.pedidos-grid tbody td { padding: 12px 10px; }
 .itens-grid.pedidos-grid { min-width: 1250px; }
+.itens-table-wrapper.pedidos-tabela-scroll { overflow-x: auto; }
 .itens-grid.pedidos-grid th:nth-child(3),
 .itens-grid.pedidos-grid td:nth-child(3) {
     width: 24%;
@@ -140,7 +142,7 @@
     overflow-wrap: anywhere;
     text-align: left;
 }
-.itens-grid.pedidos-grid th:nth-child(4),
+.itens-grid.pedidos-grid th:nth-child(4) { width: 8rem; }
 .itens-grid.pedidos-grid td:nth-child(4),
 .itens-grid.pedidos-grid th:nth-child(6),
 .itens-grid.pedidos-grid td:nth-child(6),
@@ -188,4 +190,25 @@
     background: var(--ambiente-clara, #e8f4eb);
     color: var(--ambiente-escura, #256b2b);
     outline: none;
+}
+
+.modal-erp.pedidos-historico {
+    width: min(800px, calc(100vw - 32px));
+    padding: 0;
+    border: 0;
+}
+.pedidos-historico::backdrop { background: rgba(20, 27, 22, 0.5); }
+.pedidos-historico .modal-conteudo { max-height: 60vh; overflow: auto; }
+.itens-grid.historico-grid { table-layout: auto; }
+.itens-grid.historico-grid tr > :is(th, td) {
+    width: auto;
+    padding: 6px 10px;
+    white-space: nowrap;
+}
+.historico-grid .btn-adicionar {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0 10px;
+    white-space: nowrap;
 }

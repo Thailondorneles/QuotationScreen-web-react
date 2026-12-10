@@ -23,7 +23,7 @@ test('excluir exige confirmação e só navega após sucesso', async () => {
     const { excluirCotacao } = criarAcoesPersistencia({
         sequenciaPedido: { current: 753 }, operacaoPersistencia: { current: false },
         assinaturaSalva, assinaturaAtual: 'atual', setLoading: jest.fn(), setModalErro,
-        navigate, location: { search: '?usuario=1' }
+        navigate, location: { search: '?usuario=1', state: { consultaPedidos: { periodo: { de: '2026-12-01' }, filtros: { desPessoa: 'Hospital' } } } }
     });
     await excluirCotacao();
     expect(excluirPedido).not.toHaveBeenCalled();
@@ -40,7 +40,10 @@ test('excluir exige confirmação e só navega após sucesso', async () => {
     await excluirCotacao();
     expect(excluirPedido).toHaveBeenLastCalledWith(753);
     expect(assinaturaSalva.current).toBe('atual');
-    expect(navigate).toHaveBeenCalledWith('/pedidos?usuario=1');
+    expect(confirmar).toHaveBeenLastCalledWith(expect.stringContaining('todas as suas versões'));
+    expect(navigate).toHaveBeenCalledWith('/pedidos?usuario=1', { state: { consultaPedidos: {
+        periodo: { de: '2026-12-01' }, filtros: { desPessoa: 'Hospital' }
+    } } });
     confirmar.mockRestore();
 });
 

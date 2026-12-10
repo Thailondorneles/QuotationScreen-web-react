@@ -1,20 +1,5 @@
 import { unimedApi } from '../config/apis';
-import { normalizarPedido } from './pedidosWeb';
-
-export async function consultarObservacoesPedido(numSeqPedido) {
-    const registros = [];
-    let offset = 0;
-    while (true) {
-        const { data } = await unimedApi.get(`EsPeObservacoes/${encodeURIComponent(numSeqPedido)}`, {
-            params: { offset, limit: 500 }
-        });
-        const pagina = Array.isArray(data) ? data : data?.items;
-        if (!Array.isArray(pagina)) throw new Error('A consulta das observações retornou um formato inválido.');
-        registros.push(...pagina.map(normalizarPedido));
-        if (!data.hasMore) break;
-        if (!pagina.length) throw new Error('A consulta das observações retornou uma paginação inválida.');
-        offset += pagina.length;
-    }
+export function mapearObservacoesPedido(registros) {
     return registros
         .filter(obs => Number(obs.numSeqObs) !== 99)
         .sort((a, b) => Number(a.numSeqObs) - Number(b.numSeqObs))

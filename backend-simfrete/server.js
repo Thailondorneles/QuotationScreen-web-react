@@ -5,7 +5,7 @@ const path = require('node:path');
 const http = require('http');
 const https = require('https');
 const { registrarIntegracaoLog } = require('./services/integracaoLog');
-const { mensagemErroUnimed } = require('./services/erroUnimed');
+const { criarAcessoPedidos, registrarRotasPedidos, ErroPedidos } = require('./services/pedidos');
 const { criarSessao } = require('./services/sessao');
 const { criarPrazosSessao } = require('./services/prazosSessao');
 const { criarConsultaCarteira } = require('./services/carteira');
@@ -52,6 +52,8 @@ const unimedApi = axios.create({
 });
 
 const consultarUnimed = criarConsultaCarteira(unimedApi);
+const acessoPedidos = criarAcessoPedidos(unimedApi);
+const integracoesEmAndamento = new Set();
 const erpHttpAgent = new http.Agent({ keepAlive: true });
 const erpHttpsAgent = new https.Agent({ keepAlive: true });
 
@@ -261,6 +263,9 @@ app.get(/^\/api\/unimed\/carteira\/(.+)$/, async (req, res) => {
 });
 
 app.post('/api/unimed/calcularTributacao', criarHandlerTributacaoOracle(unimedApi));
+registrarRotasPedidos(app, acessoPedidos, {
+  estaIntegrando: id => integracoesEmAndamento.has(`${id}:201`) || integracoesEmAndamento.has(`${id}:203`)
+});
 
 app.use('/api/unimed', async (req, res) => {
   const encodedPath = req.originalUrl
@@ -268,6 +273,9 @@ app.use('/api/unimed', async (req, res) => {
     .split('?')[0];
   const targetPath = encodedPath.replace(/^\/+/, '');
   if (/^(?:atividades|propostasAguardandoCliente|impostos)(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
+  if (/^EsPePedidos(?:\/|$)/i.test(targetPath) &&
+      !(req.method === 'POST' && targetPath === 'EsPePedidos/integracao')) return res.sendStatus(404);
+  if (['GET', 'HEAD'].includes(req.method) && /^EsPe(?:Itens|Observacoes|Enderecos)(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
   // Mantém o proxy no módulo Unimed e reserva a autenticação às rotas internas.
   if (targetPath && (!/^(?!auth(?:\/|$))[a-z][a-z0-9]*(?:\/|$)/i.test(targetPath) ||
       /(?:^|\/)\.{1,2}(?:\/|$)|\\|%(?:2f|5c|2e|25)/i.test(targetPath))) {
@@ -275,9 +283,12 @@ app.use('/api/unimed', async (req, res) => {
   }
   const atualizarParametro = req.method === 'PUT' && /^parsConf\/\d+$/.test(targetPath);
   if (!atualizarParametro && /^(?:parsConf|configuracoes)(?:\/|$)/i.test(targetPath)) return res.sendStatus(404);
-  const salvarPedido = req.method === 'POST' && ['EsPePedidosIns', 'EsPeItensIns', 'EsPeObservacoes', 'EsPeEnderecos', 'EsPePedidos/integracao'].includes(targetPath);
-  const excluirPedido = req.method === 'DELETE' && /^EsPePedidos\/\d+$/.test(targetPath);
-  if (req.method !== 'GET' && !atualizarParametro && !salvarPedido && !excluirPedido) {
+  const salvarPedido = req.method === 'POST' && ['EsPePedidosIns', 'EsPeItens', 'EsPeObservacoes', 'EsPeEnderecos', 'EsPePedidos/integracao'].includes(targetPath);
+  if (salvarPedido && targetPath === 'EsPePedidosIns' &&
+      (req.body?.versaoOrigem !== undefined || req.body?.versaoEsperada !== undefined)) {
+    return res.status(400).json({ erro: 'Use a gravação de nova versão no cadastro da cotação.' });
+  }
+  if (req.method !== 'GET' && !atualizarParametro && !salvarPedido) {
     return res.status(405).json({ erro: 'Metodo nao permitido' });
   }
   if (atualizarParametro && typeof req.body?.parametro !== 'string') {
@@ -306,8 +317,7 @@ app.use('/api/unimed', async (req, res) => {
       if (!resposta) return res.status(400).json({ erro: 'Informe minutos inteiros e um limite absoluto maior ou igual à inatividade.' });
       return res.status(resposta.status).json(resposta.data);
     }
-    const response = excluirPedido ? await unimedApi.delete(targetPath, { data: {} })
-      : salvarPedido ? await unimedApi.post(targetPath, req.body)
+    const response = salvarPedido ? await acessoPedidos.gravarPedido(req.body?.numSeqPedido, () => unimedApi.post(targetPath, req.body))
       : /^\/?(?:demandaContratos|notasSaida)\/*$/i.test(targetPath)
         ? await consultarUnimed(targetPath, req.query, res.locals.usuario.codigoPessoa)
         : await unimedApi.get(targetPath, { params: req.query });
@@ -316,9 +326,8 @@ app.use('/api/unimed', async (req, res) => {
     return res.status(response.status).json(response.data);
   } catch (err) {
 
-    return res.status(err?.response?.status || 500).json({
-      erro: excluirPedido ? mensagemErroUnimed(err) : 'Erro ao acessar servico unimed',
-      ...(excluirPedido ? { detalhes: mensagemErroUnimed(err) } : {}),
+    return res.status(err?.status || err?.response?.status || 500).json({
+      erro: err instanceof ErroPedidos ? err.message : 'Erro ao acessar servico unimed',
       origem: 'ORDS',
       recurso: targetPath,
       metodo: req.method
@@ -350,8 +359,6 @@ app.post('/api/cotacao', async (req, res) => {
   }
 });
 
-const integracoesEmAndamento = new Set();
-
 app.post('/api/pedidos/enviar-erp', async (req, res) => {
   let etapa = 'inicio';
   let payloadErp;
@@ -359,6 +366,7 @@ app.post('/api/pedidos/enviar-erp', async (req, res) => {
   if (!Number.isSafeInteger(numSeqPedido) || numSeqPedido <= 0) {
     return res.status(400).json({ erro: 'Salve a cotacao e informe numSeqPedido antes de integrar.' });
   }
+  if (acessoPedidos.estaGravando(numSeqPedido)) return res.status(409).json({ erro: 'Aguarde a gravação da cotação antes de integrar.' });
   const unidade = Number(req.body.pePedidos?.codUnidade);
   if (![201, 203].includes(unidade)) return res.status(400).json({ erro: 'Unidade invalida.' });
   const chaveIntegracao = `${numSeqPedido}:${unidade}`;
@@ -367,15 +375,8 @@ app.post('/api/pedidos/enviar-erp', async (req, res) => {
 
   try {
     etapa = 'consultar_cotacao';
-    const { data } = await unimedApi.get(`EsPePedidos/${encodeURIComponent(numSeqPedido)}`);
-    if (!Array.isArray(data?.items) || data.hasMore) {
-      throw new Error('Resposta invalida ao consultar a versao atual da cotacao.');
-    }
-    const registros = data.items.filter(pedido => String(pedido.num_seq_pedido) === String(numSeqPedido));
+    const registros = await acessoPedidos.buscarPedidos({ id: numSeqPedido });
     if (!registros.length) return res.status(409).json({ erro: 'Cotacao ainda nao salva.' });
-    if (registros.length !== 1 || !Number.isSafeInteger(Number(registros[0].cod_vers_cotacao)) || Number(registros[0].cod_vers_cotacao) < 1) {
-      throw new Error('A API deve retornar somente a versao atual da cotacao.');
-    }
     const atual = registros[0];
     if (!Object.hasOwn(atual, 'num_pedido_matriz') || !Object.hasOwn(atual, 'num_pedido_filial')) {
       throw new Error('A API nao retornou os numeros de pedido por unidade.');
@@ -450,10 +451,13 @@ app.post('/api/pedidos/enviar-erp', async (req, res) => {
 });
 
 const server = app.listen(port, host, () => {
-
+  console.info(`[backend] HTTP ativo em ${host}:${server.address().port}.`);
 });
 
 server.on('error', (err) => {
-  console.error('[backend] Falha ao iniciar o HTTP:', err.code || err.message);
+  const mensagem = err.code === 'EADDRINUSE'
+    ? `A porta ${port} já está em uso (EADDRINUSE). Verifique se o backend já está rodando.`
+    : err.code || err.message;
+  console.error('[backend] Falha ao iniciar o HTTP:', mensagem);
   process.exit(1);
 });

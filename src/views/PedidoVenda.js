@@ -1,4 +1,5 @@
 import '../components/pedido/estilos';
+import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ModalErro } from '../components/ModalErro.js';
 import LoadingOverlay from '../components/LoadingOverlay.js';
@@ -13,6 +14,8 @@ import { OrdemCompraPedido } from '../components/pedido/OrdemCompraPedido';
 import { TriangulacaoPedido } from '../components/pedido/TriangulacaoPedido';
 import { EnderecoEntregaPedido } from '../components/pedido/EnderecoEntregaPedido';
 import { AcoesPedido } from '../components/pedido/AcoesPedido';
+import { HistoricoVersoesPedido } from '../components/pedido/HistoricoVersoesPedido';
+import { formatarStatusCotacao } from '../domain/pedido/formatacao';
 
 export function PedidoVenda() {
     const location = useLocation();
@@ -21,16 +24,33 @@ export function PedidoVenda() {
 
 function FormularioPedidoVenda() {
     const pedido = usePedidoVenda();
+    const [historico, setHistorico] = useState(false);
     const { carregandoPedido, erroCarregamentoPedido, navigate, location, modalErro, setModalErro, modalSucesso, setModalSucesso, limparTelaPedidoVenda, openLovUnidadesPedido, setOpenLovUnidadesPedido, finalizarPedidoErp, unidadesComItensSelecionados, modalConfirmacaoErp, confirmarEnvioPedidoErp, cancelarEnvioPedidoErp, modalEmitirProposta, gerandoProposta, emitirProposta, setModalEmitirProposta } = pedido;
+    const id = pedido.sequenciaPedido.current;
+    const bloquearCampos = pedido.somenteLeitura || pedido.iniciandoGravacaoVersao;
+    const abrir = caminho => navigate(`${caminho}${location.search}`, { state: location.state });
 
     if (carregandoPedido) return <LoadingOverlay isOpen />;
     if (erroCarregamentoPedido) return <div className="pedido-venda-container"><div className="pedido-card">
         <p role="alert">{erroCarregamentoPedido}</p>
-        <button className="btn-adicionar" onClick={() => navigate(`/pedidos${location.search}`)}>Voltar para pedidos</button>
+        <button className="btn-adicionar" onClick={() => navigate(`/pedidos${location.search}`, { state: location.state })}>Voltar para pedidos</button>
     </div></div>;
 
     return (
         <div className="pedido-venda-container">
+            {pedido.versaoRota != null && <div className="pedido-card">
+                <h2 className="pedido-title">{pedido.criandoVersao ? `Nova versão com base na versão ${pedido.versaoRota}` : `Versão ${pedido.versaoRota} · ${formatarStatusCotacao(pedido.cabecalhoSalvo.current?.statusCotacao)}`}</h2>
+                {pedido.somenteLeitura && <p>Somente leitura. Matriz {pedido.cabecalhoSalvo.current?.numPedidoMatriz ?? '—'} · Filial {pedido.cabecalhoSalvo.current?.numPedidoFilial ?? '—'}</p>}
+                {pedido.iniciandoGravacaoVersao && !pedido.loading && <p role="status">Salve novamente para concluir a gravação com os mesmos dados.</p>}
+                <div className="obs-footer pedido-versao-acoes">
+                    {pedido.somenteLeitura && <button type="button" className="btn-adicionar" onClick={pedido.iniciarNovaVersao}>Criar nova versão</button>}
+                    <button type="button" className="btn-adicionar" disabled={pedido.loading} onClick={() => setHistorico(true)}>Histórico de versões</button>
+                    <button type="button" className="btn-adicionar" disabled={pedido.loading} onClick={() => abrir(`/pedido/${id}`)}>Abrir última versão</button>
+                    {pedido.somenteLeitura && <button type="button" className="btn-adicionar" onClick={() => abrir('/pedidos')}>Voltar para pedidos</button>}
+                </div>
+            </div>}
+            <fieldset className="pedido-formulario" disabled={bloquearCampos} aria-label="Dados do pedido"
+                onClickCapture={bloquearCampos ? event => { event.preventDefault(); event.stopPropagation(); } : undefined}>
             <CabecalhoPedido
                 sequenciaPedido={pedido.sequenciaPedido}
                 codClienteDigitado={pedido.codClienteDigitado}
@@ -147,34 +167,6 @@ function FormularioPedidoVenda() {
                 getCodigoUnidadeCompra={pedido.getCodigoUnidadeCompra}
                 formatarDataHistoricoCliente={pedido.formatarDataHistoricoCliente}
             />
-            <ModalErro
-                aberto={modalErro.aberto}
-                mensagem={modalErro.mensagem}
-                detalhes={modalErro.detalhes}
-                onClose={() => {
-                    setModalErro({ aberto: false, mensagem: '', seqItem: null });
-                    setTimeout(() => {
-                        if (modalErro.focusSelector) {
-                            const input = document.querySelector(modalErro.focusSelector);
-                            input?.focus();
-                            return;
-                        }
-                        if (modalErro.seqItem) {
-                            const input = document.querySelector(`input[data-seq="${modalErro.seqItem}"]`);
-                            input?.focus();
-                        }
-                    }, 0);
-                }}
-            />
-            <ModalErro
-                aberto={modalSucesso.aberto}
-                mensagem={modalSucesso.mensagem}
-                onClose={() => {
-                    const deveLimparTela = modalSucesso.limparAoFechar;
-                    setModalSucesso({ aberto: false, mensagem: '', limparAoFechar: false });
-                    if (deveLimparTela) limparTelaPedidoVenda();
-                }}
-            />
             <ObservacoesPedido
                 observacoes={pedido.observacoes}
                 editarObs={pedido.editarObs}
@@ -259,16 +251,53 @@ function FormularioPedidoVenda() {
                 setDataCargaDigitada={pedido.setDataCargaDigitada}
                 setModalErro={pedido.setModalErro}
             />
-            <AcoesPedido
+            </fieldset>
+            <ModalErro
+                aberto={modalErro.aberto}
+                mensagem={modalErro.mensagem}
+                detalhes={modalErro.detalhes}
+                onClose={() => {
+                    setModalErro({ aberto: false, mensagem: '', seqItem: null });
+                    setTimeout(() => {
+                        if (modalErro.focusSelector) {
+                            const input = document.querySelector(modalErro.focusSelector);
+                            input?.focus();
+                            return;
+                        }
+                        if (modalErro.seqItem) {
+                            const input = document.querySelector(`input[data-seq="${modalErro.seqItem}"]`);
+                            input?.focus();
+                        }
+                    }, 0);
+                }}
+            />
+            <ModalErro
+                aberto={modalSucesso.aberto}
+                mensagem={modalSucesso.mensagem}
+                onClose={() => {
+                    const deveLimparTela = modalSucesso.limparAoFechar;
+                    setModalSucesso({ aberto: false, mensagem: '', limparAoFechar: false });
+                    if (deveLimparTela) limparTelaPedidoVenda();
+                }}
+            />
+            {!pedido.somenteLeitura && <AcoesPedido
                 abrirEmissaoProposta={pedido.abrirEmissaoProposta}
                 abrirSelecaoUnidadesPedido={pedido.abrirSelecaoUnidadesPedido}
                 loading={pedido.loading}
                 loadingDadosCliente={pedido.loadingDadosCliente}
                 salvarCotacao={pedido.salvarCotacao}
                 excluirCotacao={pedido.excluirCotacao}
-                pedidoSalvo={!!pedido.sequenciaPedido.current}
+                pedidoSalvo={!!id}
+                criandoVersao={pedido.criandoVersao}
+                abrirHistorico={() => setHistorico(true)}
                 novaCotacao={pedido.novaCotacao}
-            />
+            />}
+            {historico && <HistoricoVersoesPedido id={pedido.sequenciaPedido.current}
+                onFechar={() => setHistorico(false)}
+                onSelecionar={versao => {
+                    setHistorico(false);
+                    if (String(versao) !== pedido.versaoRota || pedido.criandoVersao) abrir(`/pedido/${id}/versoes/${versao}`);
+                }} />}
             <LovUnidadesPedido
                 isOpen={openLovUnidadesPedido}
                 onClose={() => setOpenLovUnidadesPedido(false)}

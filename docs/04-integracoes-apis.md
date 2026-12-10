@@ -212,12 +212,12 @@ Cada transportadora é convertida para:
 
 O Express exige sessão em /api/unimed, /api/cotacao e /api/pedidos/enviar-erp. A rota GET /api/unimed/ambiente é pública e retorna apenas a cor do ambiente. O frontend confirma o cookie com GET /api/auth/sessao. Consulte [Login e sessão](17-login-e-sessao.md) para os contratos de login, validação e saída.
 
-O proxy encaminha GETs e aceita operações de gravação explícitas para parâmetros, cotação, itens, observações, endereço e integração. A exclusão usa DELETE EsPePedidos/:id. As rotas de carteira validam o representante da sessão. O cliente HTTP de dados do ORDS tem timeout de 20 segundos.
+O proxy encaminha GETs e aceita operações de gravação explícitas para parâmetros, cotação, itens, observações, endereço e integração. A exclusão usa `DELETE EsPePedidos` com o cabeçalho `id`. As rotas de carteira validam o representante da sessão. O cliente HTTP de dados do ORDS tem timeout de 20 segundos. [Contrato dos pedidos](18-consulta-e-historico-pedidos.md)
 
 ## 8. Integração ERP
 
 1. O React envia um POST /api/pedidos/enviar-erp por unidade com o sequencial da cotação salva em numSeqPedido.
-2. O Express consulta EsPePedidos/:id para verificar a versão atual e se a unidade já tem número de pedido confirmado.
+2. O Express consulta `GET EsPePedidos` com o cabeçalho `id` para verificar a versão atual e se a unidade já tem número de pedido confirmado.
 3. Para uma unidade ainda não integrada, o Express fixa numPedido como "-1" e codCompl como 0. A observação 99 recebe o sequencial da cotação.
 4. O Express envia o pedido a ERP_PEDIDOS_URL com x-nl-token e x-nl-aplicacao. Para cada envio ao ERP, tenta registrar INTEGRADO ou ERRO via EsPePedidosIntegracaoLog. A confirmação do registro de auditoria em caso de sucesso vem em logRegistrado.
 5. O React concilia o número e complemento via ConsultaPedidosSeq/:id e registra a integração da cotação via EsPePedidos/integracao. Resultados parciais são apresentados por unidade.

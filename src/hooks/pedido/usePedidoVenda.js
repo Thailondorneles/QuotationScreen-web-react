@@ -8,7 +8,7 @@ import { useTributacaoOracle } from './useTributacaoOracle';
 
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
-import { useCallback, useContext, useEffect, useMemo } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { calcularCobrancaFrete } from "../../utils/cobrancaFrete.js";
 
@@ -34,8 +34,13 @@ import { consultarTributacaoOracle } from '../../services/tributacaoOracle';
 export function usePedidoVenda() {
     const navigate = useNavigate();
     const location = useLocation();
-    const { numSeqPedido: idRota } = useParams();
+    const { numSeqPedido: idRota, versao: versaoRota } = useParams();
     const estado = useEstadoPedido(idRota);
+    const [criandoVersao, setCriandoVersao] = useState(false);
+    const [calculoSolicitado, setCalculoSolicitado] = useState(false);
+    const payloadBaseVersao = useRef(null);
+    const novaVersaoPendente = useRef(null);
+    const somenteLeitura = versaoRota != null && !criandoVersao;
     const parametrosProntos = useContext(ParametrosContext);
     const assinaturaAtual = assinaturaCotacao(estado);
     useConfirmarSaida({ ...estado, idRota, assinaturaAtual });
@@ -54,14 +59,16 @@ export function usePedidoVenda() {
     const cacheListaPreco = estado.listaPrecoInfoCache;
     const carregarLista = useCallback((lista, item) => consultarInfoListaPreco(cacheListaPreco.current, lista, item), [cacheListaPreco]);
     const payloadTributacao = montarPayloadTributacao({ ...estado, cobrancaCalculada });
+    const usarValoresSalvos = somenteLeitura || (criandoVersao && !calculoSolicitado &&
+        payloadBaseVersao.current === JSON.stringify(payloadTributacao));
     const tributacao = useTributacaoOracle({
-        payload: payloadTributacao,
+        payload: usarValoresSalvos ? null : payloadTributacao,
         idRota,
         carregandoDados: !parametrosProntos || estado.carregandoPedido || estado.loadingDadosCliente || estado.loading,
         carregarLista
     });
     const resultadoOracle = tributacao.resultado;
-    const itensComRegras = itensPedido.map(item => {
+    const itensComRegras = usarValoresSalvos ? itensPedido : itensPedido.map(item => {
         const regra = tributacao.regras?.get(item.seq);
         if (!regra || regra.item.codItem !== Number(item.cod_item) || regra.item.codUnidade !== Number(item.unidade)) {
             return { ...item, aguardandoListaPreco: true };
@@ -136,7 +143,10 @@ export function usePedidoVenda() {
         assinaturaAtual,
         navigate,
         location,
-        limparEnderecoCep
+        limparEnderecoCep,
+        versaoRota,
+        criandoVersao,
+        novaVersaoPendente
     });
 
     const acoesClientes = criarAcoesClientes({
@@ -197,14 +207,14 @@ export function usePedidoVenda() {
     });
 
     useEffect(() => {
-        aplicarRateioFrete(freteSelecionado);
-    }, [chaveRateioFrete, freteSelecionado]);
+        if (!somenteLeitura) aplicarRateioFrete(freteSelecionado);
+    }, [chaveRateioFrete, freteSelecionado, somenteLeitura]);
     useEffect(() => {
         setItensPedido(prev => prev.some(item => item.sobraDesejada != null)
             ? prev.map(item => ({ ...item, sobraDesejada: null })) : prev);
     }, [opcaoFrete, cobrancaFrete, freteSelecionado]);
 
-    useCarregarCotacao({ ...estado, idRota, parametrosProntos, buscarDadosItem });
+    useCarregarCotacao({ ...estado, idRota, versaoRota, parametrosProntos, buscarDadosItem });
 
     async function persistirPedido(...args) { return acoesPersistencia.persistirPedido(...args); }
 
@@ -217,7 +227,7 @@ export function usePedidoVenda() {
         [itensPedido]
     );
 
-    useConsultasItensPedido({ ...estado, codigosItensPedido });
+    useConsultasItensPedido({ ...estado, codigosItensPedido, somenteLeitura });
 
     function validarOrdemCompra(...args) { return acoesObservacoes.validarOrdemCompra(...args); }
 
@@ -233,6 +243,12 @@ export function usePedidoVenda() {
 
     async function atualizarCliente(...args) { return acoesClientes.atualizarCliente(...args); }
 
+    function iniciarNovaVersao() {
+        estado.assinaturaSalva.current = assinaturaAtual;
+        payloadBaseVersao.current = JSON.stringify(payloadTributacao);
+        setCriandoVersao(true);
+    }
+
     function recalcularItensManualmente() {
         if (!payloadTributacao) {
             estado.setModalErro({
@@ -244,6 +260,7 @@ export function usePedidoVenda() {
             return;
         }
         cacheListaPreco.current.clear();
+        if (criandoVersao) setCalculoSolicitado(true);
         tributacao.recalcular();
     }
 
@@ -290,6 +307,10 @@ export function usePedidoVenda() {
     function selecionarItensPorUnidade(...args) { return acoesItens.selecionarItensPorUnidade(...args); }
 
     function calcularValoresItem(item) {
+        if (usarValoresSalvos) {
+            const preco = item.valorLista === '' || item.valorLista == null ? null : numeroDecimalBR(item.valorLista);
+            return preco == null ? undefined : { precoUnitarioNegociado: preco, valorVendaTotal: preco * numeroDecimalBR(item.quantidade) };
+        }
         return resultadoOracle?.itens.get(item.seq);
     }
 
@@ -429,7 +450,11 @@ export function usePedidoVenda() {
     const unidadesComItensSelecionados = [...new Set(
         itensPedido.filter(item => item.selecionado).map(item => Number(item.unidade))
     )].sort((a, b) => a - b);
-    const totaisPorUnidade = Object.fromEntries(resultadoOracle?.totais ?? []);
+    const totaisPorUnidade = usarValoresSalvos ? Object.fromEntries(unidadesComItensSelecionados.map(unidade => {
+        const valores = itensPedido.filter(item => item.unidade === unidade && item.selecionado).map(calcularValoresItem);
+        const valorVendaTotal = valores.every(Boolean) ? valores.reduce((total, item) => total + item.valorVendaTotal, 0) : null;
+        return [unidade, { valorVendaTotal }];
+    })) : Object.fromEntries(resultadoOracle?.totais ?? []);
     const statusHistoricoCliente = getStatusHistoricoCliente();
     const limiteCreditoRuim = creditoCliente.atingido !== null
         && (creditoCliente.atingido < 0 || creditoCliente.atingido > 100);
@@ -444,8 +469,13 @@ export function usePedidoVenda() {
 
     return {
         ...estado,
+        versaoRota,
+        criandoVersao,
+        somenteLeitura,
+        iniciandoGravacaoVersao: Boolean(novaVersaoPendente.current),
+        iniciarNovaVersao,
         seqEmSimulacao: tributacao.seqEmSimulacao,
-        statusTributacao: tributacao.status,
+        statusTributacao: usarValoresSalvos ? 'historico' : tributacao.status,
         erroTributacao: tributacao.erro,
         buscarClientePorCodigo,
         statusHistoricoCliente,

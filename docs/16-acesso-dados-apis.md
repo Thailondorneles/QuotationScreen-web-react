@@ -5,10 +5,11 @@ O frontend e o backend não abrem conexões Oracle. A persistência pertence às
 | Operação | Endpoint |
 |---|---|
 | Reservar sequencial | GET EsPeSequencia |
-| Consultar versão atual | GET EsPePedidos/:id |
+| Listar ou consultar uma versão | GET EsPePedidos com filtros em cabeçalhos |
+| Excluir todas as versões de um pedido | DELETE EsPePedidos com cabeçalho `id` |
 | Salvar cabeçalho | POST EsPePedidosIns |
-| Consultar itens | GET EsPeItens/:id |
-| Sincronizar itens | POST EsPeItensIns |
+| Consultar itens, observações e endereço | GET EsPeItens, EsPeObservacoes e EsPeEnderecos com os cabeçalhos `id` e `versao` |
+| Sincronizar itens | POST EsPeItens |
 | Registrar números do NL | POST EsPePedidos/integracao |
 | Incluir resultado de cada envio | POST EsPePedidosIntegracaoLog |
 | Consultar pedidos no NL | GET ConsultaPedidosSeq/:numSeqPedido |
@@ -22,3 +23,5 @@ Foram retirados o pacote oracledb, as variáveis ORACLE dos arquivos de ambiente
 O bloqueio de envios simultâneos é local ao processo do backend, não um bloqueio transacional distribuído. `/health` verifica somente o processo HTTP.
 
 A autenticação e a renovação da sessão também usam handlers HTTP do ORDS, e o cadastro de sessão é guardado em `ES_WEB_SESSAO`. [Login e sessão](17-login-e-sessao.md)
+
+[Contrato da consulta e do histórico de pedidos](18-consulta-e-historico-pedidos.md)

@@ -172,8 +172,10 @@ app.all('/api/unimed/atividades', async (req, res) => {
       etapaExclusao = 'localizar_atividade';
       let offsetAtividades = 0;
       while (true) {
+        // O filtro por seq_atividade reduz a busca a uma página quando o ORDS o aplica;
+        // a conferência abaixo e a paginação continuam valendo se ele for ignorado.
         const { data: pagina } = await unimedApi.get(url, {
-          params: { ...escopo, offset: offsetAtividades || undefined }
+          params: { ...escopo, seq_atividade: id, offset: offsetAtividades || undefined }
         });
         if (!Array.isArray(pagina?.items)) throw new Error('Resposta inválida na consulta de atividades.');
         if (pagina.items.some(item => String(item?.seq_atividade) === id &&

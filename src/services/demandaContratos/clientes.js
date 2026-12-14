@@ -10,14 +10,20 @@ export async function buscarClienteDemanda(codigo) {
     return itens.find(item => String(item.cod_pessoa) === String(codigo)) || null;
 }
 
-export async function carregarInformacoesCliente(cliente, { cadastroJaConsultado = false } = {}) {
-    const codigo = String(cliente.cod_pessoa);
-    const resultados = await Promise.allSettled([
-        cadastroJaConsultado ? Promise.resolve([cliente]) : getClienteDaCarteira(codigo).then(lerItens),
-        getDetalhesDaCarteira(codigo).then(lerItens),
-        getRepresentantesDaCarteira(codigo).then(lerItens)
+// Detalhes e representantes podem ser pedidos junto com o cadastro, sem esperar a resposta dele.
+export function consultarComplementosCliente(codigo) {
+    return Promise.allSettled([
+        getDetalhesDaCarteira(String(codigo)).then(lerItens),
+        getRepresentantesDaCarteira(String(codigo)).then(lerItens)
     ]);
-    const [cadastro, detalhes, representantes] = resultados;
+}
+
+export async function carregarInformacoesCliente(cliente, { cadastroJaConsultado = false, complementos } = {}) {
+    const codigo = String(cliente.cod_pessoa);
+    const [[cadastro], [detalhes, representantes]] = await Promise.all([
+        Promise.allSettled([cadastroJaConsultado ? Promise.resolve([cliente]) : getClienteDaCarteira(codigo).then(lerItens)]),
+        complementos || consultarComplementosCliente(codigo)
+    ]);
     const cadastroCliente = cadastro.status === 'fulfilled'
         ? cadastro.value.find(item => String(item.cod_pessoa) === codigo) : null;
     const detalheCliente = detalhes.status === 'fulfilled'

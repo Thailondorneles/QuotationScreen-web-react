@@ -28,7 +28,8 @@ beforeEach(() => {
     getClientesDaCarteira.mockClear().mockResolvedValue([]);
     carregarAtividadesDaCarteira.mockClear().mockResolvedValue([]);
     carregarContratosFechadosDaCarteira.mockClear().mockResolvedValue([]);
-    carregarPropostasAguardando.mockReset();
+    carregarPropostasAguardando.mockReset().mockResolvedValue({ propostas: [], unidades: [] });
+    carregarVisaoGeral.mockReset().mockResolvedValue({ contratos: [], reservas: [], erros: [] });
 });
 
 test('Aguardando cliente carrega ao abrir, permite tentar novamente e recalcula o resumo ao filtrar', async () => {
@@ -50,10 +51,13 @@ test('Aguardando cliente carrega ao abrir, permite tentar novamente e recalcula 
     const preencher = (campo, valor) => { campo.value = valor; Simulate.change(campo); };
     try {
         await act(async () => root.render(<DemandaContratos />));
+        expect(carregarPropostasAguardando).toHaveBeenCalledTimes(1);
+        expect(carregarVisaoGeral).toHaveBeenCalled();
         await act(async () => botao('Negociações').click());
-        expect(carregarPropostasAguardando).not.toHaveBeenCalled();
+        expect(carregarPropostasAguardando).toHaveBeenCalledTimes(1);
         const aba = botao('Aguardando cliente');
         await act(async () => aba.click());
+        expect(carregarPropostasAguardando).toHaveBeenCalledTimes(1);
         expect(aba.getAttribute('aria-current')).toBe('page');
         const tela = container.querySelector('.demanda-propostas');
         expect(tela.textContent).toContain('ainda está indisponível');
@@ -61,6 +65,8 @@ test('Aguardando cliente carrega ao abrir, permite tentar novamente e recalcula 
 
         await act(async () => botao('Tentar novamente', tela).click());
         expect(tela.querySelector('.demanda-propostas-relatorio-antigo').textContent).toContain('rel35.xlsx');
+        expect([...container.querySelectorAll('.demanda-abas .demanda-contagem-alerta')].map(selo => selo.textContent)).toEqual(['3']);
+        expect(aba.querySelector('.demanda-contagem-alerta').textContent).toBe('3');
         const totais = () => [...tela.querySelectorAll('dd')].map(elemento => elemento.textContent.replace(/\s+/g, ' '));
         expect(totais()).toEqual(['2', '3', 'R$ 50,00']);
         expect(tela.querySelectorAll('.demanda-propostas-atraso')).toHaveLength(1);

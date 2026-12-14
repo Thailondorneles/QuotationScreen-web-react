@@ -133,7 +133,7 @@ Consultas complementares rodam em paralelo. Falhas parciais preservam o cadastro
 ## Contratos e consumo
 
 - `GET demandaContratos?cod_cliente=:cliente&situacao=37`: contratos, com quantidade mensal, vigência, marca e consumo.
-- `GET demandaContratos?cod_cliente=:cliente&situacao=14`: pedidos de reserva, apresentados separadamente.
+- `GET demandaContratos?cod_cliente=:cliente&situacao=14`: pedidos de reserva. Cada linha traz só a reserva: `cod_rep_externo`, `num_pedido`, `cod_cliente`, `cod_unidade`, `cod_item`, `qtd_negociada` (combinado no pedido), `qtd_reservada` (reservado no NL), `qtd_disponivel` (estoque livre do item na unidade, já descontadas as reservas de todos os clientes), `cod_representante` e `cod_situacao`.
 - Usa a instância `unimedApi` e o proxy existentes; não fixa o IP da API no componente.
 - Na Visão Geral, o Express envia apenas o representante da sessão, sem filtro de cliente. Na consulta por código, exige também que o cliente pertença à carteira.
 - Envia o filtro de cliente em todas as páginas ORDS. O cache de cinco minutos é separado por situação e cliente; “Consultar novamente” invalida o cache.
@@ -141,9 +141,11 @@ Consultas complementares rodam em paralelo. Falhas parciais preservam o cadastro
 - Média dos últimos três meses fechados, limitada ao mês de início. Para vencidos sem consumo posterior, usa os últimos meses da vigência. Efetividade por item = média / quantidade negociada × 100.
 - A apresentação mantém a separação entre consultas sem registros e falhas. Os totais combinados dependem de ambas as consultas para não apresentar números incompletos.
 
-O vínculo explícito é `num_pedido_vinculado`. A composição segue o HTML original: cada pedido 14 fornece itens, datas de vigência, preço e consumo. O item correspondente do 37 vinculado fornece somente a quantidade originalmente contratada. Se não houver item correspondente, usa a quantidade do 14 como referência e deixa a quantidade contratada como não informada. Itens do 37 sem reserva permanecem visíveis com seus próprios dados. Não se somam consumos de 14 e 37 para o mesmo item vinculado.
+A situação 14 não traz vigência, preço, descrição nem consumo: esses dados vêm do contrato 37 ligado à reserva (`completarReservas` em `domain/demandaContratos/contratos.js`). Cada pedido 14 é ligado ao contrato 37 do mesmo cliente com mais itens em comum; no empate, o vigente e depois o de data final mais recente. Um item que não estiver nesse contrato usa o próximo contrato do cliente que tenha o item. Se a API passar a informar `num_pedido_vinculado`, vale o vínculo informado (vazio = sem contrato). Reserva sem contrato correspondente aparece sem descrição e sem vigência. Quando dois pedidos 14 ligam ao mesmo item do 37, os dois mostram o consumo desse item.
 
-`Contratado na vigência` = quantidade mensal de referência × diferença de meses entre início e fim (mínimo 1) × preço unitário. `Consumido` = soma de todos os meses do histórico × preço unitário. O valor é estimado pelo preço atual do pedido, não corresponde a uma soma de valores de notas fiscais. As quantidades de reserva da situação 14 não representam posição física efetivamente reservada.
+Depois da ligação, a composição segue o HTML original: cada pedido 14 fornece itens, unidade e quantidade da reserva, com vigência, preço e consumo do contrato ligado. O item correspondente do 37 fornece a quantidade originalmente contratada. Se não houver item correspondente, usa a quantidade do 14 como referência e deixa a quantidade contratada como não informada. Itens do 37 sem reserva permanecem visíveis com seus próprios dados. Não se somam consumos de 14 e 37 para o mesmo item vinculado.
+
+`Contratado na vigência` = quantidade mensal de referência × diferença de meses entre início e fim (mínimo 1) × preço unitário. `Consumido` = soma de todos os meses do histórico × preço unitário. O valor é estimado pelo preço atual do pedido, não corresponde a uma soma de valores de notas fiscais. `qtd_negociada` da situação 14 é a quantidade combinada no pedido de reserva; a posição efetivamente reservada é `qtd_reservada`.
 
 Arquivos: `services/demandaContratos/contratos.js`, `domain/demandaContratos/contratos.js` e `components/demandaContratos/ContratosCliente.js`.
 
@@ -161,6 +163,14 @@ O Express verifica a carteira do cliente antes de encaminhar `notasSaida`. Para 
 - Ambas as listas têm cabeçalho fixo e rolagem limitada à altura das primeiras dez linhas.
 
 Arquivos: `services/demandaContratos/vendas.js`, `domain/demandaContratos/sugestoes.js` e `components/demandaContratos/SugestaoVisita.js`.
+
+## Alertas: reservas pendentes
+
+Subaba **Alertas → Reservas pendentes**. Lista os itens de pedidos 14 com contrato vigente em que `qtd_reservada` está abaixo de `qtd_negociada` da reserva. Falta reservar = combinado − reservado. A coluna Estoque livre mostra `qtd_disponivel` e indica "dá para reservar" quando ele cobre a falta, ou "não completa" quando não cobre.
+
+Filtros: cliente ou item (código, nome ou descrição), unidade e Mostrar (toda reserva abaixo do combinado, só reserva zerada, só itens sem estoque para completar). O contador da subaba considera todas as reservas pendentes e entra na soma da aba Alertas; a consulta começa em segundo plano ao abrir a tela, compartilhada com Visitas e Vencimentos.
+
+Arquivos: `domain/demandaContratos/reservasPendentes.js` e `components/demandaContratos/AlertasReservas.js`.
 
 ## Itens para possível acordo
 

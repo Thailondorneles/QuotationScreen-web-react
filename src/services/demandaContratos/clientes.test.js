@@ -51,3 +51,15 @@ test('não repete busca do cadastro que acabou de ser consultado pelo código', 
     expect(getClienteByFilter).not.toHaveBeenCalled();
     expect(dados.cliente.des_pessoa).toBe('Cliente');
 });
+
+test('usa os complementos já pedidos junto com o cadastro, sem repetir as consultas', async () => {
+    getClienteDetalhado.mockImplementation(() => resposta([{ cod_pessoa: 12, des_consultor: 'Consultor' }]));
+    getRepresentantesByCliente.mockImplementation(() => resposta([{ cod_pessoa_rep: 3 }]));
+    const { consultarComplementosCliente } = jest.requireActual('./clientes');
+    const complementos = consultarComplementosCliente('12');
+    const dados = await carregarInformacoesCliente({ cod_pessoa: 12, des_pessoa: 'Cliente' }, { cadastroJaConsultado: true, complementos });
+    expect(getClienteDetalhado).toHaveBeenCalledTimes(1);
+    expect(getRepresentantesByCliente).toHaveBeenCalledTimes(1);
+    expect(dados.cliente.des_consultor).toBe('Consultor');
+    expect(dados.representantes).toHaveLength(1);
+});

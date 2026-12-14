@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { buscarClienteDemanda, carregarInformacoesCliente } from '../../services/demandaContratos/clientes';
+import { buscarClienteDemanda, carregarInformacoesCliente, consultarComplementosCliente } from '../../services/demandaContratos/clientes';
 
 export function useInformacoesCliente() {
     const [codigo, setCodigo] = useState('');
@@ -21,11 +21,13 @@ export function useInformacoesCliente() {
         setErro('');
         setCarregando(true);
         try {
+            // Os complementos saem junto com o cadastro; o resultado só é usado se o cliente for encontrado.
+            const complementos = consultarComplementosCliente(codigoBusca);
             const encontrado = await buscarClienteDemanda(codigoBusca);
             if (id !== requisicao.current) return;
             if (!encontrado) { setErro('Cliente não encontrado. Confira o código ou utilize a lupa.'); return; }
             setCliente(encontrado);
-            const dados = await carregarInformacoesCliente(encontrado, { cadastroJaConsultado: true });
+            const dados = await carregarInformacoesCliente(encontrado, { cadastroJaConsultado: true, complementos });
             if (id === requisicao.current) setInformacoes(dados);
         } catch (error) {
             if (id === requisicao.current) setErro(error.response?.status === 404

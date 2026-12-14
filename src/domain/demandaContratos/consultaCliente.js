@@ -17,6 +17,22 @@ export function prepararConsulta(contratos, reservas, hoje = new Date()) {
             totalContratado: duracao === null ? null : duracao * item.quantidade };
     })).sort((a, b) => Number(a.num_pedido) - Number(b.num_pedido) || String(a.des_item).localeCompare(String(b.des_item), 'pt-BR'));
 }
+// Reaproveita o preparo dos mesmos dados (mesmas listas e mesmo dia) entre abas e filtros.
+// O resultado é compartilhado: quem o recebe não deve alterá-lo.
+const preparosCompartilhados = new WeakMap();
+export function prepararConsultaCompartilhada(contratos, reservas, hoje = new Date()) {
+    if (!Array.isArray(contratos) || !Array.isArray(reservas)) return prepararConsulta(contratos || [], reservas || [], hoje);
+    const dia = `${hoje.getFullYear()}-${hoje.getMonth()}-${hoje.getDate()}`;
+    if (!preparosCompartilhados.has(contratos)) preparosCompartilhados.set(contratos, new WeakMap());
+    const porReservas = preparosCompartilhados.get(contratos);
+    let entrada = porReservas.get(reservas);
+    if (!entrada || entrada.dia !== dia) {
+        entrada = { dia, itens: prepararConsulta(contratos, reservas, hoje) };
+        porReservas.set(reservas, entrada);
+    }
+    return entrada.itens;
+}
+
 export function filtrarConsulta(itens, { item = '', pedido = '', unidade = '', status = '' } = {}) {
     const normalizar = valor => String(valor).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const busca = normalizar(item.trim());

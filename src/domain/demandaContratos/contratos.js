@@ -110,8 +110,70 @@ export function relacionarPedidos(contratos, reservas) {
     });
 }
 
-// O relatório 14 define vigência, preço e consumo; o 37 fornece a quantidade original.
-export function montarContratosDemanda(contratos37, reservas14, hoje = new Date()) {
+const CAMPOS_DO_CONTRATO = ['dta_emissao', 'dta_carga', 'txt_livre1', 'vlr_uni_bruto', 'des_item', 'cod_completo', 'des_reg'];
+const CAMPOS_DO_CLIENTE = ['des_pessoa', 'representante'];
+
+// A situação 14 traz só a reserva (pedido, unidade e quantidades). Vigência, preço, descrição e
+// consumo vêm do contrato 37. Cada pedido 14 é ligado ao contrato 37 do mesmo cliente com mais
+// itens em comum; no empate, o vigente e depois o de data final mais recente. Um item que não
+// estiver nesse contrato usa o próximo contrato do cliente que tenha o item, na mesma ordem.
+// Se a API informar num_pedido_vinculado, vale o vínculo informado (vazio = sem contrato).
+// Reservas que já trazem os próprios dados (formato antigo) ficam como estão.
+export function completarReservas(contratos37 = [], reservas14 = [], hoje = new Date()) {
+    const semDados = reserva => reserva.dta_emissao == null && reserva.txt_livre1 == null;
+    if (!reservas14.some(semDados)) return reservas14;
+    const hojeISO = `${chaveMes(hoje)}-${String(hoje.getDate()).padStart(2, '0')}`;
+    const porCliente = new Map();
+    contratos37.forEach(item => {
+        const cliente = String(item.cod_cliente);
+        if (!porCliente.has(cliente)) porCliente.set(cliente, new Map());
+        const contratos = porCliente.get(cliente);
+        const pedido = String(item.num_pedido);
+        if (!contratos.has(pedido)) contratos.set(pedido, new Map());
+        if (!contratos.get(pedido).has(String(item.cod_item))) contratos.get(pedido).set(String(item.cod_item), item);
+    });
+    const pedidos14 = new Map();
+    reservas14.filter(semDados).forEach(reserva => {
+        const id = `${reserva.cod_cliente}|${reserva.num_pedido}`;
+        if (!pedidos14.has(id)) pedidos14.set(id, []);
+        pedidos14.get(id).push(reserva);
+    });
+    const ligacoes = new Map();
+    pedidos14.forEach(reservas => {
+        const candidatos = [...(porCliente.get(String(reservas[0].cod_cliente)) || new Map()).entries()].map(([pedido, itens]) => {
+            const fim = String(itens.values().next().value.dta_carga || '').slice(0, 10);
+            return { pedido, itens, fim, vigente: !fim || fim >= hojeISO ? 1 : 0,
+                comuns: reservas.filter(reserva => itens.has(String(reserva.cod_item))).length };
+        }).filter(candidato => candidato.comuns > 0)
+            .sort((a, b) => b.comuns - a.comuns || b.vigente - a.vigente || b.fim.localeCompare(a.fim) || Number(b.pedido) - Number(a.pedido));
+        reservas.forEach(reserva => {
+            // Vínculo informado pela API (mesmo vazio) vale como está; só sem o campo o contrato é deduzido.
+            const informado = 'num_pedido_vinculado' in reserva;
+            const vinculado = String(reserva.num_pedido_vinculado ?? '').trim();
+            if (informado && (!vinculado || vinculado === '0')) return;
+            const opcoes = informado ? candidatos.filter(candidato => candidato.pedido === vinculado) : candidatos;
+            const escolhido = opcoes.find(candidato => candidato.itens.has(String(reserva.cod_item)));
+            if (escolhido) ligacoes.set(reserva, escolhido.itens.get(String(reserva.cod_item)));
+        });
+    });
+    return reservas14.map(reserva => {
+        if (!semDados(reserva)) return reserva;
+        const contrato = ligacoes.get(reserva);
+        const doCliente = porCliente.get(String(reserva.cod_cliente))?.values().next().value?.values().next().value;
+        const completa = { ...reserva };
+        if (contrato) {
+            completa.num_pedido_vinculado = contrato.num_pedido;
+            CAMPOS_DO_CONTRATO.forEach(campo => { if (completa[campo] == null) completa[campo] = contrato[campo]; });
+        }
+        CAMPOS_DO_CLIENTE.forEach(campo => { if (completa[campo] == null) completa[campo] = (contrato || doCliente)?.[campo]; });
+        return completa;
+    });
+}
+
+// A reserva (14) define pedido, unidade e quantidade reservada; vigência, preço e consumo vêm do
+// contrato 37 ligado a ela (completarReservas), que também fornece a quantidade original.
+export function montarContratosDemanda(contratos37, reservas14Originais, hoje = new Date()) {
+    const reservas14 = completarReservas(contratos37, reservas14Originais, hoje);
     const chave = item => `${item.cod_cliente}|${item.num_pedido}|${item.cod_item}`;
     const indice37 = new Map(contratos37.map(item => [chave(item), item]));
     const usados = new Set();

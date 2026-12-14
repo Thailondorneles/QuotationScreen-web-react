@@ -263,6 +263,30 @@ test('servidor completo cria, edita e integra a versão atual com sessão e ERP 
     res.json({ cod_pessoa: 111, validade_ms: 100000 });
   });
   ords.get('/parsConf', (_req, res) => res.json({ items: [] }));
+  const calculos = [];
+  // Sobra de 2%: abaixo do mínimo geral (6%), então o pedido precisa ir em situação 70.
+  ords.post('/calcularTributacao', (req, res) => {
+    calculos.push(req.body);
+    const [item] = req.body.itens;
+    const valores = { valorVendaTotal: 1195, totalIva: 45.56, totalComIva: 1240.56, sobraReal: 23.9, sobraPercentual: 2 };
+    res.json({
+      status: 'OK',
+      items: [{
+        seq: item.seq, codItem: item.codItem, codUnidade: item.codUnidade, quantidade: item.quantidade, selecionado: true,
+        semTributacao: false, icmsProvisorio: false, statusIva: 'CALCULADO', componentesBases: {}, codListaPreco: 1,
+        precoUnitarioOriginal: 24.0445, precoUnitarioNegociado: item.precoUnitarioNegociado,
+        custoUnitarioMedio: item.custoUnitarioMedio, ...valores,
+        tributos: Object.fromEntries(['icms', 'ipi', 'fcp', 'difal', 'st', 'pis', 'cofins', 'icmsDesonerado', 'cbs', 'ibsUf', 'ibsMun']
+          .map(chave => [chave, { valor: 0 }]))
+      }],
+      totaisUnidade: [{
+        codUnidade: 201, statusIva: 'CALCULADO', freteCustoRateado: 0, freteCobradoNaNota: 0, fretePercentual: null, ...valores
+      }]
+    });
+  });
+  ords.get('/listaPreco/1/11028', (_req, res) => res.json({ items: [{ tip_aplicacao: '0' }] }));
+  ords.get('/itensClassificacao/11028', (_req, res) => res.json({ items: [{ cod_item: 11028, des_geral: 'C' }] }));
+  ords.get('/DefinePortador/201/140/1/1975', (_req, res) => res.json({ codPortador: 341, codPosicao: 5 }));
   ords.post('/EsPePedidosIns', (req, res) => {
     assert.equal(req.body.versaoOrigem, undefined);
     assert.equal(req.body.versaoEsperada, undefined);
@@ -292,11 +316,19 @@ test('servidor completo cria, edita e integra a versão atual com sessão e ERP 
     assert.equal(req.body.numSeqPedido, undefined);
     assert.equal(req.body.pePedidos.numPedido, '-1');
     assert.equal(req.body.pePedidos.peObservacoes.find(obs => obs.numSeq === 99).txtObs, '1500');
+    assert.equal(req.body.usuario, '111');
+    assert.equal(req.body.tributacao, undefined);
+    assert.equal(req.body.pePedidos.codSituacao, 70);
+    assert.equal(req.body.pePedidos.codPortador, '341');
+    assert.equal(req.body.pePedidos.codPosicao, '5');
+    assert.equal(req.body.pePedidos.vlrDesconto, undefined);
     res.json({ sucesso: true });
   });
   ords.post('/EsPePedidosIntegracaoLog', (req, res) => {
     gravacoes.push(['log', req.body.numSeq]);
     assert.equal(req.body.status, 'INTEGRADO');
+    assert.equal(req.body.usuario, '111');
+    assert.equal(JSON.parse(req.body.payload).usuario, '111');
     res.json({ success: true });
   });
   ords.post('/EsPePedidos/integracao', (req, res) => {
@@ -359,17 +391,48 @@ test('servidor completo cria, edita e integra a versão atual com sessão e ERP 
   }
   assert.equal(cotacoes.length, 1);
 
-  const obterEnvio = () => post('pedidos/enviar-erp', { numSeqPedido: 1500, pePedidos: { codUnidade: 201 } }, cookie);
+  // O navegador manda situação 6, portador próprio e um campo extra: o backend recalcula e define tudo.
+  // O usuário enviado também é ignorado: vale o cod_pessoa da sessão (111).
+  const tributacao = {
+    codCliente: 1975, codOper: 140, codCondPgto: 1,
+    itens: [{
+      seq: 1, codItem: 11028, codUnidade: 201, quantidade: 50, selecionado: 1, precoUnitarioNegociado: 23.9,
+      custoUnitarioMedio: 16.2957, freteCustoRateado: 0, freteCobradoNaNota: 0, tipoCobranca: 'CIF'
+    }]
+  };
+  const pePedidos = {
+    codEmp: '01', codUnidade: 201, numPedido: '-1', numSeqConf: 2, codCompl: 0, codSituacao: 6,
+    dtaEmissao: '14/12/2026', dtaDigitacao: '14/12/2026', tipFrete: 1, indDestaqueFrete: 1, vlrFrete: '0,0000',
+    codCondPgto: '1', codOper: '140', indConsumidor: 0, codCliente: '1975', tipTransacao: 1,
+    codPortador: '1', codPosicao: '1', vlrDesconto: '99',
+    peItens: [{
+      codItem: '11028', codLista: '1', codReserva: 7, qtdNegociada: 50, vlrUniBruto: '23,9000',
+      vlrMedioUnitario: '16,2957', codUnidadeRetira: 201, tipTransacao: 1, qtdReservada: 50, indVlrAlterado: 0, numItem: 1
+    }]
+  };
+  const semCalculo = await post('pedidos/enviar-erp', { numSeqPedido: 1500, pePedidos }, cookie);
+  assert.equal(semCalculo.status, 400);
+  assert.deepEqual(await semCalculo.json(), {
+    sucesso: false, numSeq: 1500, etapa: 'validar_cotacao',
+    erro: 'A tela está desatualizada. Atualize a página (F5) e envie o pedido novamente.'
+  });
+  const obterEnvio = () => post('pedidos/enviar-erp', {
+    numSeqPedido: 1500, usuario: 'forjado', tributacao, pePedidos
+  }, cookie);
   const envio = await obterEnvio();
   assert.equal(envio.status, 200);
-  assert.equal((await envio.json()).logRegistrado, true);
+  const retornoEnvio = await envio.json();
+  assert.equal(retornoEnvio.logRegistrado, true);
+  assert.equal(retornoEnvio.codSituacao, 70);
+  assert.deepEqual(calculos, [tributacao]);
   assert.equal((await post('unimed/EsPePedidos/integracao', { numSeqPedido: 1500, numPedidoMatriz: '200/1' }, cookie)).status, 200);
   const repeticao = await obterEnvio();
   assert.equal(repeticao.status, 200);
   assert.equal((await repeticao.json()).jaIntegrado, true);
   assert.equal((await atual()).num_pedido_matriz, '200/1');
   assert.equal(enviosErp, 1);
-  assert.deepEqual(consultas, Array(5).fill('1500'));
+  assert.equal(calculos.length, 1);
+  assert.deepEqual(consultas, Array(6).fill('1500'));
   assert.deepEqual(gravacoes, [
     ['EsPeItens', 1500], ['EsPeObservacoes', 1500], ['EsPeEnderecos', 1500],
     ['EsPeItens', 1500], ['EsPeObservacoes', 1500], ['EsPeEnderecos', 1500], ['log', 1500]

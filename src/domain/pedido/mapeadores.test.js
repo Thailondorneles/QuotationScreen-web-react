@@ -7,10 +7,22 @@ function montarFrete(opcaoFrete, tipo, valor, itens = [], tributacao = { totais:
         tributacao,
         limparCamposVazios, valorDecimalErp, dataAtualErp: () => '07/10/2026',
         CondPgto: { cod_cond_pgto: 1 },
-        operacao: { cod_oper: 1 }, cliente: { cod_pessoa: 1 }, getUsuarioIntegracao: () => 'teste'
+        operacao: { cod_oper: 1 }, cliente: { cod_pessoa: 1 }
     });
     return mapeadores.montarPayloadPedidoErpPorUnidade(201, itens).pePedidos;
 }
+
+test('não envia usuário pelo navegador, mesmo com usuário na URL', () => {
+    window.history.replaceState(null, '', '/pedido?usuario=forjado');
+    const mapeadores = criarMapeadoresPedido({
+        opcaoFrete: 'CIF', cobrancaFrete: { tipo: 'PERCENTUAL', valor: '100' }, observacoes: [],
+        tributacao: { totais: new Map([[201, { freteCobradoNaNota: 0 }]]) },
+        limparCamposVazios, valorDecimalErp, dataAtualErp: () => '07/10/2026',
+        CondPgto: { cod_cond_pgto: 1 }, operacao: { cod_oper: 1 }, cliente: { cod_pessoa: 1 }
+    });
+    expect(mapeadores.montarPayloadPedidoErpPorUnidade(201, [])).not.toHaveProperty('usuario');
+    window.history.replaceState(null, '', '/');
+});
 
 test('envia o custo médio unitário de cada item ao NL', () => {
     const pedido = montarFrete('CIF', 'VALOR', '0', [

@@ -22,7 +22,7 @@ Antes de atualizar a página ou repetir uma operação, registre:
 | Evidência | Exemplo |
 |---|---|
 | Data e hora, com fuso | `18/08/2026 14:35 -03:00` |
-| Usuário informado na URL | parâmetro `usuario`, `user`, `codUsuario` ou `cod_usuario` |
+| Usuário logado | código da pessoa, o mesmo gravado no log de integração |
 | Cliente | código e nome |
 | Contexto comercial | representante, operação e condição de pagamento |
 | Unidade | 201, 203 ou ambas |

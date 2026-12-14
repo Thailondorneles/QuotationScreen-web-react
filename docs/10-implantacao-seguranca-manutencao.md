@@ -274,8 +274,8 @@ podman stats
 | Transporte | Nginx do projeto apenas HTTP | TLS e HSTS no ponto de entrada |
 | Origem | O Express valida a origem nas operações mutáveis e o navegador usa o mesmo host do frontend | configurar `AUTH_APP_ORIGIN` com o endereço real |
 | Autenticação interna | rotas de dados e ERP exigem sessão; as configurações de sessão exigem perfil 9000 | estender a autorização por perfil às demais operações que precisarem dessa distinção |
-| Usuário de auditoria | aceito da query string | obter de identidade validada no backend |
-| Validação | corpo ERP repassado por spread | schema estrito, limites e campos permitidos |
+| Usuário de auditoria | código da pessoa da sessão, definido no backend para o NL e o log | manter |
+| Validação | o backend refaz o cálculo no Oracle, confere preços, itens e frete, define situação, portador e posição e envia ao NL só os campos do contrato | buscar o custo médio no próprio Oracle dentro do `calcularTributacao` |
 | Proxy ORDS | aceita qualquer GET sob a base | allowlist de recursos necessários |
 | Segredos | `.env` ignorado pelo Git | secret manager, rotação e auditoria |
 | Headers web | configuração mínima | CSP, `nosniff`, política de frame e referrer |
@@ -300,8 +300,12 @@ Defina base legal, perfis de acesso, prazo de retenção e procedimento de atend
 
 O endpoint atual:
 
-- aceita payload do navegador sem schema;
 - exige o sequencial de uma cotação salva e valida a versão atual via ORDS;
+- refaz o `calcularTributacao` com as entradas da tela e recusa linhas, preços ou frete diferentes do resultado;
+- define a situação 6, 32 ou 70, o portador e a posição, sem aceitar esses valores do navegador;
+- copia apenas os campos do contrato e descarta os demais;
+- ainda usa o custo médio e o custo do frete informados pela tela como entrada do cálculo;
+- não envia ao NL quando a tela encerra a conexão antes do envio;
 - envia ao ERP com credenciais privilegiadas do servidor;
 - bloqueia envio simultâneo do mesmo sequencial e unidade no processo atual e evita reenvio quando a versão já tem número confirmado;
 - permite risco de duplicidade em retry.
@@ -309,7 +313,7 @@ O endpoint atual:
 Prioridades recomendadas:
 
 1. autorizar a operação por perfil, conforme a regra de negócio;
-2. validar e reconstruir o payload no backend;
+2. fazer o `calcularTributacao` buscar o custo médio no Oracle, sem depender do valor enviado pela tela (mudança no handler do APEX);
 3. coordenar a idempotência entre instâncias e reconciliar resultados ambíguos no ERP.
 
 ## 11. Manutenção preventiva

@@ -132,7 +132,6 @@ export function usePedidoVenda() {
         apenasNumeros,
         dataAtualErp,
         valorDecimalErp,
-        getUsuarioIntegracao,
         validarPedidoErp
     });
 
@@ -190,6 +189,7 @@ export function usePedidoVenda() {
     const acoesIntegracao = criarAcoesIntegracao({
         ...estado,
         exigirTributacaoAtual,
+        obterPayloadTributacao: () => tributacao.payloadAtual(),
         obterSobraUnidade: unidade => resultadoOracle?.totais.get(unidade)?.sobraPercentual,
         obterItensSelecionadosPorUnidades,
         calcularValoresItem,
@@ -314,6 +314,14 @@ export function usePedidoVenda() {
         return resultadoOracle?.itens.get(item.seq);
     }
 
+    // Só para a tabela: durante o recálculo, mostra o resultado anterior das linhas cujas entradas não mudaram.
+    function valoresExibicaoItem(item) {
+        const valores = calcularValoresItem(item);
+        if (valores || usarValoresSalvos) return { valores, provisorio: false };
+        const anteriores = tributacao.valoresAnteriores(payloadTributacao?.itens.find(linha => linha.seq === item.seq));
+        return { valores: anteriores, provisorio: Boolean(anteriores) };
+    }
+
     function getStatusHistoricoCliente(...args) { return acoesClientes.getStatusHistoricoCliente(...args); }
 
     async function buscarDetalhesClientePedido(...args) { return acoesClientes.buscarDetalhesClientePedido(...args); }
@@ -363,18 +371,6 @@ export function usePedidoVenda() {
     function salvarObs(...args) { return acoesObservacoes.salvarObs(...args); }
 
     function removerObs(...args) { return acoesObservacoes.removerObs(...args); }
-
-    function getUsuarioIntegracao() {
-        const params = new URLSearchParams(window.location.search);
-
-        return (
-            params.get('usuario') ||
-            params.get('user') ||
-            params.get('codUsuario') ||
-            params.get('cod_usuario') ||
-            ''
-        ).trim();
-    }
 
     function validarPedidoErp(...args) { return validacoesPedido.validarPedidoErp(...args); }
 
@@ -503,6 +499,7 @@ export function usePedidoVenda() {
         removerItem,
         selecionarItensPorUnidade,
         calcularValoresItem,
+        valoresExibicaoItem,
         handleCheckboxChange,
         handleQuantidadeChange,
         validarMultiplo,

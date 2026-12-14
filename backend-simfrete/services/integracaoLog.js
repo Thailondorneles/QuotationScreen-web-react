@@ -1,12 +1,12 @@
 const texto = valor => valor == null ? null : typeof valor === 'string' ? valor : JSON.stringify(valor);
 
-async function registrarIntegracaoLog(api, { numSeq, status, payload, respostaErp = null, erro = null }) {
+async function registrarIntegracaoLog(api, { numSeq, status, payload, usuario = null, respostaErp = null, erro = null }) {
   try {
     const { data } = await api.post('EsPePedidosIntegracaoLog', {
       numSeq,
       status,
       payload: texto(payload),
-      usuario: null,
+      usuario: texto(usuario),
       respostaErp: texto(respostaErp),
       erro: texto(erro)
     });

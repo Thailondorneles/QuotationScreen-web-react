@@ -426,9 +426,9 @@ As suítes versionadas ficam fora das imagens de produção. Rode `npm test -- -
 | PV-PAY-010 | P1 | I | Endereço presente | Capturar | `peEndEntrega` é incluído por unidade com `codUnidade` correspondente |
 | PV-PAY-011 | P1 | I | Endereço ausente | Capturar | `peEndEntrega` é omitido |
 | PV-PAY-012 | P1 | I | Campos opcionais vazios | Capturar | Nulos, strings e arrays vazios são removidos; zeros são preservados |
-| PV-PAY-013 | P1 | I | URL com `?usuario=abc` | Capturar | `usuario="abc"` |
-| PV-PAY-014 | P1 | I | URL com `user`, `codUsuario` ou `cod_usuario` | Capturar | Primeiro parâmetro disponível na ordem implementada é usado |
-| PV-PAY-015 | P1 | I | URL sem usuário | Capturar | Campo `usuario` é omitido |
+| PV-PAY-013 | P1 | I | Sessão da pessoa 123 | Capturar no ERP | `usuario="123"` |
+| PV-PAY-014 | P1 | I | URL com `?usuario=abc` ou corpo com `usuario` | Capturar no ERP | Valor do navegador é ignorado; vale o código da sessão |
+| PV-PAY-015 | P1 | I | Envio com sucesso ou erro | Consultar log de integração | `usuario` igual ao código da pessoa da sessão |
 | PV-PAY-016 | P1 | CH | Preço alterado manualmente | Capturar | `indVlrAlterado` continua 0 no comportamento atual ⚠ |
 | PV-PAY-017 | P1 | CH | Frete selecionado | Capturar | Valor, prazo e transportadora não são enviados; apenas `tipFrete=1` permanece ⚠ |
 | PV-PAY-018 | P1 | I | Qualquer item | Capturar | `codReserva=7`, quantidade reservada=negociada, `tipTransacao=1` |
@@ -442,11 +442,17 @@ As suítes versionadas ficam fora das imagens de produção. Rode `npm test -- -
 | PV-ENV-003 | P0 | F | Sucesso exibido | Pressionar Enter/OK | Modal fecha e a cotação continua aberta |
 | PV-ENV-004 | P0 | I | Backend retorna erro estruturado | Enviar | Modal combina erro, etapa, pedido e detalhe disponíveis |
 | PV-ENV-005 | P1 | I | Erro sem estrutura do backend | Enviar | Modal usa `mensagem`, `message` ou texto padrão |
-| PV-ENV-006 | P1 | I | Timeout >30 s | Enviar | Loading termina e erro de integração é mostrado |
+| PV-ENV-006 | P1 | I | Timeout >120 s | Enviar | Loading termina e erro de integração é mostrado |
 | PV-ENV-007 | P0 | CH | 201 sucesso, 203 falha | Enviar ambas | O sistema concilia o 201 e sinaliza o envio que falhou. Conferir os números no NL antes de repetir ⚠ |
 | PV-ENV-008 | P0 | CH | Caso anterior | Repetir sem consultar ERP | Há risco de duplicar a unidade já criada ⚠ |
 | PV-ENV-009 | P1 | F | Erro de integração | Fechar modal | Tela permanece preenchida para correção/reenvio |
 | PV-ENV-010 | P1 | I | Classificação indisponível | Confirmar unidades | Avaliação falha e pedido não é enviado; erro é apresentado |
+| PV-ENV-011 | P0 | I | Sobra total abaixo do mínimo; corpo alterado para `codSituacao=6` | POST direto em `/api/pedidos/enviar-erp` | NL recebe situação 70; resposta traz `codSituacao: 70` |
+| PV-ENV-012 | P0 | I | `vlrUniBruto`, quantidade, lista ou `vlrFrete` alterados no corpo | POST direto | 409 na etapa `validar_cotacao`; nada chega ao NL |
+| PV-ENV-013 | P0 | I | Corpo sem `tributacao` (aba aberta com a versão anterior) | Enviar | 400 pedindo para atualizar a página (F5) |
+| PV-ENV-014 | P0 | I | Corpo com `codPortador`, `codPosicao` ou campo desconhecido | POST direto | Portador e posição vêm do `DefinePortador`; campo desconhecido não chega ao NL |
+| PV-ENV-015 | P1 | I | Cliente, operação, condição ou modalidade diferentes da versão salva | POST direto | 409 pedindo para salvar a cotação |
+| PV-ENV-016 | P1 | I | Duas unidades enviadas juntas | Enviar | Um único `calcularTributacao` no backend para as duas |
 
 ## 23. Casos de caracterização de riscos transversais
 

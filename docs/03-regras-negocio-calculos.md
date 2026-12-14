@@ -258,6 +258,8 @@ senão:
 | 7 | Sim | Não | qualquer | 7 | 70 |
 | 7 | Sim | qualquer | Não | 7 | 70 |
 
+A tela usa esta avaliação para mostrar a confirmação de aprovação. No envio, o backend repete a mesma regra com um novo cálculo do Oracle, a classificação dos itens, as listas de preço e os parâmetros atuais. A situação enviada ao NL é a do backend. [Integrações](04-integracoes-apis.md)
+
 Cada unidade é avaliada de forma independente. Exemplos válidos:
 
 - 201 em situação 6 e 203 em 70;

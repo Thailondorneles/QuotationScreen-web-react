@@ -1,14 +1,24 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { parametros } from "../../config/parametrosAplicacao";
 import { NotasItemCliente } from "../NotasItemCliente";
 import LotesDisponiveisItem from "../LotesDisponiveisItem";
-import { FaTrash, FaHourglassHalf, FaUpload } from "react-icons/fa";
+import { FaTrash, FaHourglassHalf, FaUpload, FaChevronDown, FaChevronRight } from "react-icons/fa";
 import { ModalImportarItens } from "../ModalImportarItens";
 import { LovItens } from "../LovItens.js";
 import { IoInformationOutline } from "react-icons/io5";
 import { format } from "../../utils/format.js";
 import { maskMoneyBR, formatarMilharesBR } from "../../utils/maskMoney.js";
 import LoadingOverlay from "../LoadingOverlay.js";
+
+const UNIDADES = [{ unidade: 201, nome: 'Matriz' }, { unidade: 203, nome: 'Filial' }];
+
+// Mínimo de sobra exibido no item; a avaliação da situação no envio continua em acoes/integracao.js.
+function classificacaoSobra(item) {
+    const classificacao = String(item?.classificacao ?? '').trim().toUpperCase();
+    if (parametros.SOBRA_CLASSES_MMT.includes(classificacao)) return { nome: 'MMT', minimo: parametros.SOBRA_MINIMA_MMT_ITEM };
+    if (parametros.SOBRA_CLASSES_AC.includes(classificacao)) return { nome: 'AC', minimo: parametros.SOBRA_MINIMA_AC_ITEM };
+    return null;
+}
 
 const MOTIVOS_IVA = {
     SEM_TRIBUTACAO: 'Item sem tributação',
@@ -62,6 +72,7 @@ export function ItensPedido({
     menuSelecaoItensOpen,
     selecionarItensPorUnidade,
     calcularValoresItem,
+    valoresExibicaoItem,
     handleCheckboxChange,
     handleQuantidadeChange,
     validarMultiplo,
@@ -92,40 +103,14 @@ export function ItensPedido({
     getCodigoUnidadeCompra,
     formatarDataHistoricoCliente
 }) {
-    const tabelasRef = useRef(null);
     const [edicaoPreco, setEdicaoPreco] = useState(null);
-
-    useLayoutEffect(() => {
-        const layout = tabelasRef.current;
-        if (!layout) return;
-        let frame;
-        const alinharLinhas = () => {
-            const tabelas = Array.from(layout.querySelectorAll('.itens-grid'));
-            // Mede a altura natural antes de compartilhar a maior altura de cada item.
-            // Frete e totais ficam fora das tabelas e não participam da medição.
-            const linhasPorTabela = tabelas.map(tabela => Array.from(tabela.rows));
-            linhasPorTabela.flat().forEach(linha => { linha.style.height = ''; });
-            if (window.matchMedia('(max-width: 1500px)').matches) return;
-            const alturas = linhasPorTabela[0]?.map((_, indice) =>
-                Math.max(...linhasPorTabela.map(linhas => linhas[indice]?.getBoundingClientRect().height || 0))
-            ) || [];
-            linhasPorTabela.forEach(linhas => linhas.forEach((linha, indice) => {
-                linha.style.height = `${alturas[indice]}px`;
-            }));
-        };
-        const agendarAlinhamento = () => {
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(alinharLinhas);
-        };
-        alinharLinhas();
-        const observer = new ResizeObserver(agendarAlinhamento);
-        layout.querySelectorAll('.itens-grid').forEach(tabela => observer.observe(tabela));
-        window.addEventListener('resize', agendarAlinhamento);
-        return () => {
-            observer.disconnect();
-            cancelAnimationFrame(frame);
-            window.removeEventListener('resize', agendarAlinhamento);
-        };
+    // Apenas visual: itens recolhidos escondem as linhas das unidades, sem alterar dados.
+    const [recolhidos, setRecolhidos] = useState(() => new Set());
+    const alternarItem = grupoId => setRecolhidos(anteriores => {
+        const proximos = new Set(anteriores);
+        if (proximos.has(grupoId)) proximos.delete(grupoId);
+        else proximos.add(grupoId);
+        return proximos;
     });
 
     function cabecalhoOrdenavelItens(coluna, texto) {
@@ -318,6 +303,134 @@ export function ItensPedido({
         );
     }
 
+    function exibicaoUnidade(item) {
+        if (!item) return null;
+        const simulandoItem = seqEmSimulacao === item.seq;
+        const resultado = calcularValoresItem(item);
+        // Linha sem alteração mantém os valores anteriores (em cinza) até o novo cálculo chegar.
+        const exibicao = valoresExibicaoItem ? valoresExibicaoItem(item) : { valores: resultado, provisorio: false };
+        return {
+            simulandoItem,
+            resultado,
+            valores: simulandoItem ? undefined : exibicao.valores,
+            provisorio: !simulandoItem && exibicao.provisorio
+        };
+    }
+
+    function renderSituacaoUnidade(item, valores, classificacao, maiorSobra) {
+        if (valores?.sobraPercentual == null) return <span className="item-situacao-vazia">—</span>;
+        const chips = [];
+        if (item.precoListaBloqueado) {
+            chips.push(<span key="regra" className="item-situacao-chip item-situacao-neutra" title="Itens de contrato não seguem a sobra mínima por item">Contrato</span>);
+        } else if (classificacao) {
+            const acima = valores.sobraPercentual >= classificacao.minimo;
+            chips.push(<span key="regra" className={`item-situacao-chip ${acima ? 'item-situacao-ok' : 'item-situacao-alerta'}`}
+                title={`Sobra mínima do item: ${classificacao.minimo}%`}>{acima ? 'Acima do mín.' : 'Abaixo do mín.'}</span>);
+        } else {
+            chips.push(<span key="regra" className="item-situacao-chip item-situacao-neutra">Sem mínimo</span>);
+        }
+        if (maiorSobra) chips.push(<span key="maior" className="item-situacao-chip item-situacao-destaque">★ Maior sobra</span>);
+        return chips;
+    }
+
+    function renderLinhaUnidade(item, config, exibicao, classificacao, maiorSobra) {
+        const nomeUnidade = <span className={`item-unidade-badge item-unidade-badge-${config.unidade}`}>{config.nome} {config.unidade}</span>;
+        if (!item) {
+            return <tr key={config.unidade}><td>-</td><td className="item-unidade-nome">{nomeUnidade}</td><td colSpan={11}>Unidade não incluída neste item</td></tr>;
+        }
+        const possuiAcordo = itemPossuiAcordo(item);
+        const possuiPrecoBloqueado = itemPossuiPrecoListaBloqueado(item);
+        const possuiUltimaCompra = itemPossuiUltimaCompra(item) && !possuiAcordo && !possuiPrecoBloqueado;
+        const { simulandoItem, resultado, valores, provisorio } = exibicao;
+        const tituloProvisorio = provisorio ? 'Valor do cálculo anterior; aguardando o novo cálculo' : undefined;
+        const classeProvisorio = provisorio ? 'item-valor-provisorio' : undefined;
+        const precoEfetivo = resultado?.precoUnitarioNegociado;
+        const precoInformado = item.valorLista === '' ? item.precoOracle : item.valorLista ?? item.precoOracle;
+        const precoExibido = edicaoPreco?.seq === item.seq
+            ? edicaoPreco.valor
+            : formatarMilharesBR(precoEfetivo ?? precoInformado);
+        const semTributacao = itemSemTributacao(item);
+        const loteProximo = lotesProximosMap[String(item.cod_item)];
+        const classeLinha = getClasseLinhaItem({ loteProximo, semTributacao, possuiPrecoBloqueado, possuiAcordo, possuiUltimaCompra });
+        // Valores por unidade de produto apenas para exibição, a partir dos totais devolvidos pelo Oracle.
+        const quantidade = valores?.quantidade;
+        const porUnidade = valor => valor != null && quantidade > 0 ? valor / quantidade : null;
+        const ivaUnitario = porUnidade(valores?.totalIva);
+        const percentualIva = valores?.totalIva != null && valores.valorVendaTotal > 0
+            ? valores.totalIva / valores.valorVendaTotal * 100 : null;
+        const celulaCalculada = (conteudo, classe) => (
+            <td className={[classe, classeProvisorio].filter(Boolean).join(' ') || undefined} title={tituloProvisorio}>{conteudo}</td>
+        );
+        return (
+            <tr key={config.unidade} className={[classeLinha, item.selecionado ? '' : 'item-unidade-nao-enviada'].filter(Boolean).join(' ') || undefined}>
+                <td><input type="checkbox" checked={Boolean(item.selecionado)} disabled={semTributacao} title={semTributacao ? 'Item sem tributação: envio ao ERP bloqueado' : undefined} onChange={(e) => handleCheckboxChange(item.seq, e.target.checked)} aria-label={`Enviar item ${item.cod_item} pela unidade ${item.unidade}`} /></td>
+                <td className="item-unidade-nome">{nomeUnidade}</td>
+                <td>{item.estoque}</td>
+                <td><input className="item-table-input" data-field="quantidade-unidade" data-unidade={item.unidade} data-seq={item.seq} value={item.quantidade} disabled={!item.selecionado || semTributacao} onChange={(e) => handleQuantidadeChange(item.seq, e.target.value)} onBlur={() => validarMultiplo(item.seq)} onKeyDown={navegarCamposItens} aria-label={`Quantidade do item ${item.cod_item} na unidade ${item.unidade}`} /></td>
+                <td>
+                    <input
+                        className="item-table-input item-table-money"
+                        data-field="valor-lista"
+                        data-unidade={item.unidade}
+                        data-seq={item.seq}
+                        value={precoExibido}
+                        disabled={item.precoListaBloqueado || item.aguardandoListaPreco}
+                        title={item.precoListaBloqueado ? 'Preço bloqueado por contrato' : item.precoListaPromocional ? 'Preço promocional: permitido somente aumentar' : undefined}
+                        aria-label={`Preço negociado do item ${item.cod_item} na unidade ${item.unidade}`}
+                        onFocus={evento => {
+                            const valor = String(precoEfetivo ?? precoInformado ?? '').replace('.', ',');
+                            setEdicaoPreco({ seq: item.seq, valor, alterado: false });
+                            evento.target.select();
+                        }}
+                        onChange={evento => setEdicaoPreco({
+                            seq: item.seq, valor: maskMoneyBR(evento.target.value, 4), alterado: true
+                        })}
+                        onBlur={() => {
+                            if (edicaoPreco?.seq === item.seq && edicaoPreco.alterado) {
+                                aplicarPrecoUnitario(item.seq, edicaoPreco.valor);
+                            }
+                            setEdicaoPreco(null);
+                        }}
+                        onKeyDown={navegarCamposItens}
+                    />
+                </td>
+                {celulaCalculada(<>
+                    {moedaCalculada(ivaUnitario)}
+                    {percentualIva != null && <small className="item-valor-secundario">{format.percentual(percentualIva)}</small>}
+                </>, 'item-coluna-iva')}
+                {celulaCalculada(moedaCalculada(porUnidade(valores?.totalComIva)))}
+                {celulaCalculada(<strong>{moedaCalculada(valores?.valorVendaTotal)}</strong>)}
+                {celulaCalculada(moedaCalculada(valores?.totalIva), 'item-coluna-iva')}
+                {celulaCalculada(<strong>{moedaCalculada(valores?.totalComIva)}</strong>)}
+                <td className={['item-coluna-sobra', classeProvisorio].filter(Boolean).join(' ')}>
+                    <input
+                        type="text"
+                        inputMode="decimal"
+                        className="item-table-input item-table-percent"
+                        data-field="sobra-percentual"
+                        data-unidade={item.unidade}
+                        data-seq={item.seq}
+                        value={simulandoItem ? '' : (item.sobraDesejada ?? (provisorio ? '' : valores?.sobraPercentual?.toFixed(2)) ?? '')}
+                        placeholder={valores?.sobraPercentual == null ? situacaoCalculo : provisorio ? valores.sobraPercentual.toFixed(2) : undefined}
+                        disabled={item.precoListaBloqueado || item.aguardandoListaPreco || simulandoItem}
+                        title={item.precoListaBloqueado ? 'Sobra bloqueada por contrato' : item.precoListaPromocional ? 'O preço resultante não pode ser menor que o promocional' : tituloProvisorio}
+                        onFocus={e => e.target.select()}
+                        onChange={e => handleSobraPercentualChange(item.seq, e.target.value)}
+                        onBlur={e => aplicarSobraPercentual(item, e.target.value)}
+                        onKeyDown={navegarCamposItens}
+                        style={{ color: provisorio || valores?.sobraReal == null ? undefined : valores.sobraReal >= 0 ? 'green' : 'red', fontWeight: 'bold' }}
+                        aria-label={`Sobra percentual do item ${item.cod_item} na unidade ${item.unidade}`}
+                    />
+                    {valores?.sobraReal != null && <small className="item-valor-secundario" title={tituloProvisorio}>{format.moeda(valores.sobraReal)}</small>}
+                </td>
+                <td className={['item-coluna-situacao', classeProvisorio].filter(Boolean).join(' ')} title={tituloProvisorio}>
+                    {renderSituacaoUnidade(item, valores, classificacao, maiorSobra)}
+                </td>
+                <td className="info-cell">{renderInfoItem(item, valores)}</td>
+            </tr>
+        );
+    }
+
     return (
         <div className="item-card">
                 <div className="pedido-title item-card-title-actions">
@@ -342,172 +455,140 @@ export function ItensPedido({
                 {erroTributacao && <small role="alert">{erroTributacao}</small>}
                 {importacaoAberta && <ModalImportarItens onClose={() => setImportacaoAberta(false)} onImportar={importarItensExcel} />}
                 <div className="itens-table-wrapper">
-                    <div className="tabelas-itens-layout" ref={tabelasRef}>
-                        <section className="tabela-itens-bloco tabela-itens-principal">
-                            <div className="tabela-bloco-cabecalho">
-                                <div className="itens-legenda-titulo">
-                                    <h3>Itens</h3>
-                                    <div className="itens-legenda-info">
-                                        <button type="button" className="itens-legenda-trigger" aria-label="Ver legenda dos itens">
-                                            <IoInformationOutline />
-                                        </button>
-                                        <div className="itens-legenda-tooltip" role="tooltip">
-                                            <strong>Legenda dos itens</strong>
+                    <div className="itens-cards-toolbar">
+                        <div className="itens-legenda-titulo">
+                            <h3>Itens</h3>
+                            <div className="itens-legenda-info">
+                                <button type="button" className="itens-legenda-trigger" aria-label="Ver legenda dos itens">
+                                    <IoInformationOutline />
+                                </button>
+                                <div className="itens-legenda-tooltip" role="tooltip">
+                                    <strong>Legenda dos itens</strong>
 
-                                            <div className="itens-legenda-secao">
-                                                <span className="itens-legenda-subtitulo">Cores e símbolos</span>
-                                                <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-acordo" /><b>©</b><span>Acordo comercial</span></div>
-                                                <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-ultima-compra" /><b>✓</b><span>Item da última compra</span></div>
-                                                <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-preco-bloqueado" /><b>$</b><span>Preço promocional ou contrato</span></div>
-                                                <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-sem-tributacao" /><b>!</b><span>Item sem tributação</span></div>
-                                                <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-lote-proximo" /><FaHourglassHalf /><span>Lote com validade próxima</span></div>
-                                            </div>
-
-                                            <div className="itens-legenda-secao itens-legenda-margens">
-                                                <span className="itens-legenda-subtitulo">Margens mínimas</span>
-                                                <div><span className="itens-legenda-segmento">AC</span><strong>{parametros.SOBRA_MINIMA_AC_ITEM}%</strong></div>
-                                                <div><span className="itens-legenda-segmento">MMT</span><strong>{parametros.SOBRA_MINIMA_MMT_ITEM}%</strong></div>
-                                                <div><span className="itens-legenda-segmento">Total da unidade</span><strong>{parametros.SOBRA_MINIMA_TOTAL_GERAL}% (somente AC: {parametros.SOBRA_MINIMA_TOTAL_AC}%)</strong></div>
-                                            </div>
-
-                                            <small>Valores abaixo da margem seguem para aprovação em situação 70.</small>
-                                        </div>
+                                    <div className="itens-legenda-secao">
+                                        <span className="itens-legenda-subtitulo">Cores e símbolos</span>
+                                        <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-acordo" /><b>©</b><span>Acordo comercial</span></div>
+                                        <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-ultima-compra" /><b>✓</b><span>Item da última compra</span></div>
+                                        <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-preco-bloqueado" /><b>$</b><span>Preço promocional ou contrato</span></div>
+                                        <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-sem-tributacao" /><b>!</b><span>Item sem tributação</span></div>
+                                        <div className="itens-legenda-linha"><span className="itens-legenda-cor legenda-cor-lote-proximo" /><FaHourglassHalf /><span>Lote com validade próxima</span></div>
                                     </div>
+
+                                    <div className="itens-legenda-secao itens-legenda-margens">
+                                        <span className="itens-legenda-subtitulo">Margens mínimas</span>
+                                        <div><span className="itens-legenda-segmento">AC</span><strong>{parametros.SOBRA_MINIMA_AC_ITEM}%</strong></div>
+                                        <div><span className="itens-legenda-segmento">MMT</span><strong>{parametros.SOBRA_MINIMA_MMT_ITEM}%</strong></div>
+                                        <div><span className="itens-legenda-segmento">Total da unidade</span><strong>{parametros.SOBRA_MINIMA_TOTAL_GERAL}% (somente AC: {parametros.SOBRA_MINIMA_TOTAL_AC}%)</strong></div>
+                                    </div>
+
+                                    <small>Valores abaixo da margem seguem para aprovação em situação 70.</small>
                                 </div>
-                                <span>Dados do item</span>
                             </div>
-                            <table className="itens-grid itens-grid-selecao">
-                                <thead><tr><th>Seq.</th><th>Cód.</th><th>{cabecalhoOrdenavelItens('descricao', 'Item')}</th><th>{cabecalhoOrdenavelItens('principiosAtivos', 'Princ. ativo')}</th><th>{cabecalhoOrdenavelItens('marca', 'Marca')}</th><th></th></tr></thead>
-                                <tbody>
-                                    {itensAgrupadosOrdenados.map(grupo => {
-                                        let itemBase = grupo[201] || grupo[203];
-                                        const possuiAcordo = [grupo[201], grupo[203]].some(item => item && itemPossuiAcordo(item));
-                                        const possuiPrecoBloqueado = [grupo[201], grupo[203]].some(item => item && itemPossuiPrecoListaBloqueado(item));
-                                        const possuiUltimaCompra = [grupo[201], grupo[203]].some(item => item && itemPossuiUltimaCompra(item)) && !possuiAcordo && !possuiPrecoBloqueado;
-                                        const semTributacao = [grupo[201], grupo[203]].some(item => item && itemSemTributacao(item));
-                                        const loteProximo = lotesProximosMap[String(itemBase.cod_item)];
-                                        const destaqueClassificacao = getDestaqueClassificacao(itemBase);
-                                        if (destaqueClassificacao) {
-                                            itemBase = {
-                                                ...itemBase,
-                                                descricao: `${itemBase.descricao}\n${destaqueClassificacao}`
-                                            };
-                                        }
-                                        const classeLinha = getClasseLinhaItem({ loteProximo, semTributacao, possuiPrecoBloqueado, possuiAcordo, possuiUltimaCompra });
-                                        return (
-                                            <tr key={grupo.grupoId} className={classeLinha}>
-                                                <td>{itemBase.numItem}</td>
-                                                <td>{itemBase.cod_item}{loteProximo && <FaHourglassHalf className="item-lote-proximo-marca" title="Lote com validade próxima" aria-label="Lote com validade próxima" />}{possuiPrecoBloqueado && <span className="item-preco-bloqueado-marca" title="Preço de lista promocional ou contrato">$</span>}{possuiAcordo && <span className="item-acordo-marca">©</span>}{[grupo[201], grupo[203]].some(item => item && itemPossuiUltimaCompra(item)) && <span className="item-ultima-compra-marca">✓</span>}</td>
-                                                <td><span className="item-cell-text">{itemBase.descricao}</span><LotesDisponiveisItem codItem={itemBase.cod_item} descricao={itemBase.descricao} />{semTributacao && <span className="item-sem-tributacao-marca">Item sem tributação</span>}</td>
-                                                <td><span className="item-cell-text">{itemBase.principiosAtivos || '-'}</span></td>
-                                                <td>{itemBase.marca || '-'}</td>
-                                                <td><button type="button" className="btn-remover-item" onClick={() => removerItem(grupo.grupoId)} title="Remover item"><FaTrash /></button></td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </section>
-
-                        {[{ unidade: 201, titulo: 'Unidade 201 (Matriz)' }, { unidade: 203, titulo: 'Unidade 203 (Filial)' }].map(config => (
-                            <section className="tabela-itens-bloco tabela-unidade-resumo" data-unidade={config.unidade} key={config.unidade}>
-                                <div className="tabela-bloco-cabecalho">
-                                    <h3>{config.titulo}</h3>
-                                    <div className="item-selection-menu">
-                                        <button type="button" className="item-selection-trigger" onClick={() => setMenuSelecaoItensOpen(prev => prev === config.unidade ? null : config.unidade)}>Selecionar</button>
-                                        {menuSelecaoItensOpen === config.unidade && (
-                                            <div className="item-selection-dropdown">
-                                                <button type="button" onClick={() => selecionarItensPorUnidade(config.unidade, true)}>Marcar todos</button>
-                                                <button type="button" onClick={() => selecionarItensPorUnidade(config.unidade, false)}>Desmarcar todos</button>
-                                            </div>
-                                        )}
-                                    </div>
+                        </div>
+                        <div className="itens-cards-ordenacao">
+                            <span>Ordenar por</span>
+                            {cabecalhoOrdenavelItens('descricao', 'Item')}
+                            {cabecalhoOrdenavelItens('principiosAtivos', 'Princ. ativo')}
+                            {cabecalhoOrdenavelItens('marca', 'Marca')}
+                        </div>
+                        <div className="itens-cards-acoes">
+                            {UNIDADES.map(config => (
+                                <div className="item-selection-menu" key={config.unidade}>
+                                    <button type="button" className="item-selection-trigger" aria-expanded={menuSelecaoItensOpen === config.unidade}
+                                        onClick={() => setMenuSelecaoItensOpen(prev => prev === config.unidade ? null : config.unidade)}>
+                                        Selecionar {config.unidade} ▾
+                                    </button>
+                                    {menuSelecaoItensOpen === config.unidade && (
+                                        <div className="item-selection-dropdown">
+                                            <button type="button" onClick={() => selecionarItensPorUnidade(config.unidade, true)}>Marcar todos</button>
+                                            <button type="button" onClick={() => selecionarItensPorUnidade(config.unidade, false)}>Desmarcar todos</button>
+                                        </div>
+                                    )}
                                 </div>
-                                <table className="itens-grid itens-grid-unidade">
-                                    <thead><tr><th>Enviar</th><th>Qtd.</th><th>Estoque</th><th>Preço negociado</th><th>Vlr Total</th><th>Sobra %</th><th>Info</th></tr></thead>
-                                    <tbody>
-                                        {itensAgrupadosOrdenados.map(grupo => {
-                                            const item = grupo[config.unidade];
-                                            const possuiAcordo = item && itemPossuiAcordo(item);
-                                            const possuiPrecoBloqueado = item && itemPossuiPrecoListaBloqueado(item);
-                                            const possuiUltimaCompra = item && itemPossuiUltimaCompra(item) && !possuiAcordo && !possuiPrecoBloqueado;
-                                            if (!item) return <tr key={grupo.grupoId}><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>;
-                                            const simulandoItem = seqEmSimulacao === item.seq;
-                                            const resultado = calcularValoresItem(item);
-                                            const valores = simulandoItem ? undefined : resultado;
-                                            const precoEfetivo = resultado?.precoUnitarioNegociado;
-                                            const precoInformado = item.valorLista === '' ? item.precoOracle : item.valorLista ?? item.precoOracle;
-                                            const precoExibido = edicaoPreco?.seq === item.seq
-                                                ? edicaoPreco.valor
-                                                : formatarMilharesBR(precoEfetivo ?? precoInformado);
-                                            const semTributacao = itemSemTributacao(item);
-                                            const loteProximo = lotesProximosMap[String(item.cod_item)];
-                                            const classeLinha = getClasseLinhaItem({ loteProximo, semTributacao, possuiPrecoBloqueado, possuiAcordo, possuiUltimaCompra });
-                                            return (
-                                                <tr key={grupo.grupoId} className={classeLinha}>
-                                                    <td><input type="checkbox" checked={Boolean(item.selecionado)} disabled={semTributacao} title={semTributacao ? 'Item sem tributação: envio ao ERP bloqueado' : undefined} onChange={(e) => handleCheckboxChange(item.seq, e.target.checked)} aria-label={`Enviar item ${item.cod_item} pela unidade ${item.unidade}`} /></td>
-                                                    <td><input className="item-table-input" data-field="quantidade-unidade" data-unidade={item.unidade} data-seq={item.seq} value={item.quantidade} disabled={!item.selecionado || semTributacao} onChange={(e) => handleQuantidadeChange(item.seq, e.target.value)} onBlur={() => validarMultiplo(item.seq)} onKeyDown={navegarCamposItens} /></td>
-                                                    <td>{item.estoque}</td>
-                                                    <td>
-                                                        <input
-                                                            className="item-table-input item-table-money"
-                                                            data-field="valor-lista"
-                                                            data-unidade={item.unidade}
-                                                            data-seq={item.seq}
-                                                            value={precoExibido}
-                                                            disabled={item.precoListaBloqueado || item.aguardandoListaPreco}
-                                                            title={item.precoListaBloqueado ? 'Preço bloqueado por contrato' : item.precoListaPromocional ? 'Preço promocional: permitido somente aumentar' : undefined}
-                                                            aria-label={`Preço negociado do item ${item.cod_item} na unidade ${item.unidade}`}
-                                                            onFocus={evento => {
-                                                                const valor = String(precoEfetivo ?? precoInformado ?? '').replace('.', ',');
-                                                                setEdicaoPreco({ seq: item.seq, valor, alterado: false });
-                                                                evento.target.select();
-                                                            }}
-                                                            onChange={evento => setEdicaoPreco({
-                                                                seq: item.seq, valor: maskMoneyBR(evento.target.value, 4), alterado: true
-                                                            })}
-                                                            onBlur={() => {
-                                                                if (edicaoPreco?.seq === item.seq && edicaoPreco.alterado) {
-                                                                    aplicarPrecoUnitario(item.seq, edicaoPreco.valor);
-                                                                }
-                                                                setEdicaoPreco(null);
-                                                            }}
-                                                            onKeyDown={navegarCamposItens}
-                                                        />
-                                                    </td>
-                                                    <td>
-                                                        {moedaCalculada(valores?.valorVendaTotal)}
-                                                        <span className="item-total-com-iva">
-                                                            <small>Total + IVA</small>
-                                                            <strong>{moedaCalculada(valores?.totalComIva)}</strong>
-                                                        </span>
-                                                    </td>
-                                                    <td>
-                                                        <input
-                                                            type="text"
-                                                            inputMode="decimal"
-                                                            className="item-table-input item-table-percent"
-                                                            data-field="sobra-percentual"
-                                                            data-unidade={item.unidade}
-                                                            data-seq={item.seq}
-                                                            value={simulandoItem ? '' : (item.sobraDesejada ?? valores?.sobraPercentual?.toFixed(2) ?? '')}
-                                                            placeholder={valores?.sobraPercentual == null ? situacaoCalculo : undefined}
-                                                            disabled={item.precoListaBloqueado || item.aguardandoListaPreco || simulandoItem}
-                                                            title={item.precoListaBloqueado ? 'Sobra bloqueada por contrato' : item.precoListaPromocional ? 'O preço resultante não pode ser menor que o promocional' : undefined}
-                                                            onFocus={e => e.target.select()}
-                                                            onChange={e => handleSobraPercentualChange(item.seq, e.target.value)}
-                                                            onBlur={e => aplicarSobraPercentual(item, e.target.value)}
-                                                            onKeyDown={navegarCamposItens}
-                                                            style={{ color: valores?.sobraReal == null ? undefined : valores.sobraReal >= 0 ? 'green' : 'red', fontWeight: 'bold' }}
-                                                            aria-label={`Sobra percentual do item ${item.cod_item} na unidade ${item.unidade}`}
-                                                        />
-                                                    </td>
-                                                    <td className="info-cell">{renderInfoItem(item, valores)}</td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
+                            ))}
+                            <button type="button" className="item-selection-trigger" onClick={() => setRecolhidos(new Set())}>Expandir todos</button>
+                            <button type="button" className="item-selection-trigger"
+                                onClick={() => setRecolhidos(new Set(itensAgrupadosOrdenados.map(grupo => grupo.grupoId)))}>Recolher todos</button>
+                        </div>
+                    </div>
+
+                    <div className="itens-cards-lista">
+                        {itensAgrupadosOrdenados.map(grupo => {
+                            const itemBase = grupo[201] || grupo[203];
+                            const itensGrupo = [grupo[201], grupo[203]].filter(Boolean);
+                            const possuiAcordo = itensGrupo.some(item => itemPossuiAcordo(item));
+                            const possuiPrecoBloqueado = itensGrupo.some(item => itemPossuiPrecoListaBloqueado(item));
+                            const possuiUltimaCompra = itensGrupo.some(item => itemPossuiUltimaCompra(item)) && !possuiAcordo && !possuiPrecoBloqueado;
+                            const semTributacao = itensGrupo.some(item => itemSemTributacao(item));
+                            const loteProximo = lotesProximosMap[String(itemBase.cod_item)];
+                            const destaqueClassificacao = getDestaqueClassificacao(itemBase);
+                            const classificacao = classificacaoSobra(itemBase);
+                            const classeGrupo = getClasseLinhaItem({ loteProximo, semTributacao, possuiPrecoBloqueado, possuiAcordo, possuiUltimaCompra });
+                            const aberto = !recolhidos.has(grupo.grupoId);
+                            const exibicoes = Object.fromEntries(UNIDADES.map(({ unidade }) => [unidade, exibicaoUnidade(grupo[unidade])]));
+                            const sobras = UNIDADES.map(({ unidade }) => exibicoes[unidade]?.valores?.sobraPercentual);
+                            const unidadeMaiorSobra = sobras.every(Number.isFinite) && sobras[0] !== sobras[1]
+                                ? (sobras[0] > sobras[1] ? 201 : 203) : null;
+                            const idUnidades = `item-unidades-${grupo.grupoId}`;
+                            return (
+                                <article key={grupo.grupoId} className={['item-pedido-card', classeGrupo].filter(Boolean).join(' ')}
+                                    aria-label={`Item ${itemBase.cod_item} - ${itemBase.descricao}`}>
+                                    <header className="item-pedido-cabecalho">
+                                        <button type="button" className="item-pedido-alternar" aria-expanded={aberto} aria-controls={idUnidades}
+                                            aria-label={`${aberto ? 'Recolher' : 'Expandir'} o item ${itemBase.cod_item}`}
+                                            onClick={() => alternarItem(grupo.grupoId)}>
+                                            {aberto ? <FaChevronDown /> : <FaChevronRight />}
+                                        </button>
+                                        <span className="item-pedido-meta">Seq. <b>{itemBase.numItem}</b></span>
+                                        <span className="item-pedido-meta">
+                                            Cód. <b>{itemBase.cod_item}</b>
+                                            {loteProximo && <FaHourglassHalf className="item-lote-proximo-marca" title="Lote com validade próxima" aria-label="Lote com validade próxima" />}
+                                            {possuiPrecoBloqueado && <span className="item-preco-bloqueado-marca" title="Preço de lista promocional ou contrato">$</span>}
+                                            {possuiAcordo && <span className="item-acordo-marca">©</span>}
+                                            {itensGrupo.some(item => itemPossuiUltimaCompra(item)) && <span className="item-ultima-compra-marca">✓</span>}
+                                        </span>
+                                        <span className="item-pedido-descricao">
+                                            <strong>{itemBase.descricao}{destaqueClassificacao && ` ${destaqueClassificacao}`}</strong>
+                                            <LotesDisponiveisItem codItem={itemBase.cod_item} descricao={itemBase.descricao} />
+                                            {semTributacao && <span className="item-sem-tributacao-marca">Item sem tributação</span>}
+                                        </span>
+                                        <span className="item-pedido-meta">Marca <b>{itemBase.marca || '—'}</b></span>
+                                        <span className="item-pedido-meta item-pedido-principio">Princ. ativo <b>{itemBase.principiosAtivos || '—'}</b></span>
+                                        {classificacao && <span className="item-pedido-chip">{classificacao.nome} · mín. {classificacao.minimo}%</span>}
+                                        {!aberto && <span className="item-pedido-resumo">
+                                            {UNIDADES.filter(({ unidade }) => grupo[unidade]?.selecionado).map(({ unidade }) => {
+                                                const valores = exibicoes[unidade]?.valores;
+                                                return <span key={unidade}>
+                                                    {unidade}: {grupo[unidade].quantidade || 0} un · {moedaCalculada(valores?.valorVendaTotal)}
+                                                    {valores?.sobraPercentual != null && ` · ${format.percentual(valores.sobraPercentual)}`}
+                                                </span>;
+                                            })}
+                                        </span>}
+                                        <button type="button" className="btn-remover-item item-pedido-remover" onClick={() => removerItem(grupo.grupoId)}
+                                            title="Remover item" aria-label={`Remover o item ${itemBase.cod_item}`}><FaTrash /></button>
+                                    </header>
+                                    <div id={idUnidades} className="item-pedido-unidades" hidden={!aberto}>
+                                        <table className="item-unidades-grid">
+                                            <thead><tr>
+                                                <th>Enviar</th><th>Unidade</th><th>Estoque</th><th>Qtd.</th><th>Preço un. S/IVA</th><th>IVA un.</th>
+                                                <th>Preço un. C/IVA</th><th>Total S/IVA</th><th>IVA total</th><th>Total C/IVA</th><th>Sobra</th>
+                                                <th>Situação</th><th>Info</th>
+                                            </tr></thead>
+                                            <tbody>
+                                                {UNIDADES.map(config => renderLinhaUnidade(grupo[config.unidade], config, exibicoes[config.unidade],
+                                                    classificacao, unidadeMaiorSobra === config.unidade))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </article>
+                            );
+                        })}
+                    </div>
+
+                    <div className="itens-totais-unidades">
+                        {UNIDADES.map(config => (
+                            <section key={config.unidade}>
+                                <h3>Unidade {config.unidade} ({config.nome})</h3>
                                 {renderTotaisUnidade(config.unidade)}
                             </section>
                         ))}

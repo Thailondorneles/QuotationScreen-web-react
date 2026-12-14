@@ -6,6 +6,7 @@ import { salvarIntegracaoPedido, consultarPedido } from "../../../services/pedid
 // Recebe os dados e callbacks do render atual; não mantém estado próprio.
 export function criarAcoesIntegracao({
     exigirTributacaoAtual,
+    obterPayloadTributacao,
     obterSobraUnidade,
     obterItensSelecionadosPorUnidades,
     calcularValoresItem,
@@ -135,7 +136,9 @@ export function criarAcoesIntegracao({
 
             const pedidosAnteriores = await consultarPedidosExistentes(numSeqPedido);
             exigirTributacaoAtual(unidadesSelecionadas, chaveTributacao);
-            const resultados = await Promise.allSettled(payloads.map(payload => enviarPedidoErp({ ...payload, numSeqPedido })));
+            // O backend refaz o cálculo com estas entradas e define a situação no NL.
+            const tributacao = obterPayloadTributacao();
+            const resultados = await Promise.allSettled(payloads.map(payload => enviarPedidoErp({ ...payload, numSeqPedido, tributacao })));
             // Descarta os pedidos que j? existiam antes deste envio.
             const consultas = await Promise.all(resultados.map(async (resultado, index) => {
                 if (resultado.status !== 'fulfilled') return [];

@@ -1,8 +1,5 @@
 # 10 — Implantação, segurança e manutenção
 
-> **07/10/2026:** referencias a conexao direta, pool, SQL e log Oracle neste documento descrevem a implementacao anterior. O backend atual usa HTTP para dados e auditoria: consulte [Acesso a dados por APIs](16-acesso-dados-apis.md). Nao configure credenciais ou bibliotecas Oracle neste projeto.
-
-
 ## 1. Visão operacional
 
 A solução é composta por:
@@ -41,7 +38,7 @@ backend-simfrete/server.js
 - acesso DNS/rede do backend para ORDS, SimFrete e ERP;
 - credenciais armazenadas fora do repositório;
 - handlers de sessão, perfil, parâmetros, carteira e persistência disponíveis no ORDS;
-- parâmetros 50 e 51 cadastrados conforme o [SQL da sessão](sql/es_pars_conf_prazos_sessao.sql).
+- parâmetros 50 e 51 (prazos da sessão) cadastrados na `ES_PARS_CONF`.
 
 O backend exige todas as configurações de SimFrete, ORDS e ERP na inicialização, mesmo que uma sessão use apenas consultas cadastrais.
 

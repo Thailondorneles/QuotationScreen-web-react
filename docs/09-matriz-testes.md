@@ -55,15 +55,12 @@ Preparar dados controlados ou mocks com:
 | ITEM-MULT | Quantidade múltipla maior que 1 |
 | ITEM-PROMO | Lista com `ind_promocao = 1` |
 | ITEM-CONTRATO | Lista com `tip_aplicacao = 1` |
-| ITEM-SEM-TRIB | Imposto sem `num_seq_busca` |
-| ITEM-ST-LISTA | ST com código de lista |
-| ITEM-ST-INDICE | ST com índice e sem lista |
-| ITEM-DIFAL | Substituição com texto contendo `DIF` |
+| ITEM-SEM-TRIB | `semTributacao: true` no cálculo Oracle |
 | ITEM-FISICO | Peso e volume positivos |
 | ITEM-SEM-FISICO | Peso e volume zerados |
 | ITEM-LOTE | Lote com validade próxima |
 
-Para testes numéricos, registrar no relatório os valores brutos retornados pelas APIs: custo, preço, percentuais, base ST, índice, frete e quantidades. Comparar com precisão suficiente antes da formatação visual.
+Para testes numéricos, registrar no relatório os valores brutos retornados pelas APIs: custo, preço, percentuais, frete e quantidades. Comparar com precisão suficiente antes da formatação visual.
 
 ## 4. Critérios gerais de execução
 
@@ -160,7 +157,7 @@ As suítes versionadas ficam fora das imagens de produção. Rode `npm test -- -
 | PV-LOV-018 | P1 | UI | Marca POLIMAX | Exibir item | Linha recebe destaque de marca própria e estrela |
 | PV-LOV-019 | P1 | UI | ITEM-LOTE | Exibir item | Linha vermelha e ampulheta com validade no título |
 | PV-LOV-020 | P1 | UI | Busca do catálogo em andamento | Rolar lista | Overlay continua cobrindo toda a moldura visível |
-| PV-LOV-021 | P1 | I | Cache ainda dentro de 5 min | Fechar/reabrir ou buscar | Catálogo e impostos elegíveis usam cache; não há carga integral desnecessária |
+| PV-LOV-021 | P1 | I | Cache ainda dentro de 5 min | Fechar/reabrir ou buscar | Catálogo usa cache; não há carga integral desnecessária |
 | PV-LOV-022 | P1 | I | Cache expirado | Abrir/buscar | Catálogo é atualizado e loading é exibido |
 
 ## 9. Estrutura e seleção dos itens no pedido
@@ -209,23 +206,17 @@ As suítes versionadas ficam fora das imagens de produção. Rode `npm test -- -
 | ID | Pri. | Tipo | Pré-condição | Ação | Resultado esperado |
 |---|:---:|:---:|---|---|---|
 | PV-CAL-001 | P0 | C | Q=10, PV=5 | Calcular item | Venda total = 50 |
-| PV-CAL-002 | P0 | C | Custo e tributos conhecidos | Calcular item | Cada imposto básico = venda × percentual/100 |
-| PV-CAL-003 | P0 | C | ITEM-DIFAL | Calcular item | DIFAL usa `per_subst_trib - per_icms`; ST fica zero |
-| PV-CAL-004 | P0 | C | ITEM-ST-LISTA | Calcular item | ST usa base da lista × quantidade × percentual |
-| PV-CAL-005 | P0 | C | ITEM-ST-INDICE | Calcular item | ST usa preço × índice × quantidade × percentual |
-| PV-CAL-006 | P0 | C | ST sem lista/índice | Calcular item | ST usa venda total × percentual |
 | PV-CAL-007 | P0 | C | Funrural positivo | Calcular item | Funrural é exibido, mas não reduz sobra |
 | PV-CAL-008 | P0 | C | Frete rateado positivo | Calcular item | Sobra real é reduzida exatamente pelo frete do item |
 | PV-CAL-009 | P0 | C | Quantidade ou preço zero | Calcular item | Venda, impostos e sobra retornam zero |
 | PV-CAL-010 | P0 | C | Dois itens de valores distintos | Calcular total | Sobra percentual da unidade = soma das sobras/soma das vendas, não média simples |
 | PV-CAL-011 | P1 | UI | Sobra monetária positiva | Observar item/cartão | Texto/cartão usa verde |
 | PV-CAL-012 | P1 | UI | Sobra monetária negativa | Observar item/cartão | Texto/cartão usa vermelho |
-| PV-CAL-013 | P0 | C | Margem desejada válida | Alterar sobra e sair | Novo preço segue fórmula inversa e é gravado com quatro casas |
+| PV-CAL-013 | P0 | C | Margem desejada válida | Alterar sobra e sair | Novo preço é confirmado pelo Oracle e gravado com quatro casas |
 | PV-CAL-014 | P0 | F/C | Campo de sobra não alterado | Apenas focar e sair/pressionar Enter | Preço original de quatro casas não muda |
-| PV-CAL-015 | P0 | F/C | Sobra igual ao máximo matemático | Informar e sair | Modal rejeita; preço não é recalculado |
-| PV-CAL-016 | P0 | F/C | Sobra maior que máximo | Informar e sair | Mesmo bloqueio com limite máximo formatado |
+| PV-CAL-015 | P0 | F/C | Sobra que o Oracle não confirma | Informar e sair | Mensagem “O Oracle não confirmou um preço para a sobra desejada”; preço não muda |
+| PV-CAL-016 | P0 | F/C | Cálculo do item ainda pendente | Informar a sobra e sair | Mensagem pede para aguardar o cálculo definitivo; preço não muda |
 | PV-CAL-017 | P0 | F/C | ITEM-PROMO; sobra geraria preço menor que mínimo | Aplicar sobra | Modal de preço promocional; preço não é reduzido |
-| PV-CAL-018 | P1 | C | Frete fixo e ST por lista | Aplicar sobra | Fórmula inversa trata frete e ST como parcelas fixas |
 | PV-CAL-019 | P1 | UI | Sobra +2% em AC | Observar cor | Campo aparece verde embora esteja abaixo do mínimo de 4% ⚠ |
 
 ## 12. Navegação e acessibilidade
@@ -279,7 +270,7 @@ As suítes versionadas ficam fora das imagens de produção. Rode `npm test -- -
 | PV-FRT-014 | P0 | I | Uma unidade sem transportadora | Cotar | Modal lista unidade sem cotação e fluxo não aplica nova seleção |
 | PV-FRT-015 | P1 | I | Erro HTTP/timeout | Cotar | Loading termina e erro é apresentado pelo tratamento atual |
 | PV-FRT-016 | P0 | I | Preço numérico com ponto | Cotar | `valorTotal` do payload é numérico e correto |
-| PV-FRT-017 | P0 | CH | Preço editado como `9,30` | Cotar e inspecionar payload | Conversão atual com `Number` pode produzir `NaN`/`null` ⚠ |
+| PV-FRT-017 | P0 | I | Preço editado como `9,30` | Cotar e inspecionar payload | `valorTotal` do payload é numérico e correto |
 | PV-FRT-018 | P0 | CH | Endereço de entrega em cidade diferente | Cotar | Destino continua sendo a cidade cadastral do cliente ⚠ |
 | PV-FRT-019 | P0 | CH | API devolve origem 92120190 como número | Normalizar retorno | Comparação estrita pode classificar a cotação como unidade 203 ⚠ |
 | PV-FRT-020 | P0 | CH | Frete já cotado | Alterar quantidade/seleção/item | Rateio não é atualizado automaticamente; recotação manual é necessária ⚠ |
@@ -328,11 +319,11 @@ As suítes versionadas ficam fora das imagens de produção. Rode `npm test -- -
 | PV-END-006 | P1 | I | CEP inexistente | Digitar e sair | Seção de endereço é limpa |
 | PV-END-007 | P1 | F/I | Cidade válida | Selecionar cidade | Código IBGE, descrição e UF correspondente são preenchidos |
 | PV-END-008 | P1 | F | Endereço preenchido | Clicar borracha de UF/cidade | Toda a seção, inclusive data da carga, é limpa |
-| PV-END-009 | P0 | I | Tipo selecionado retornado pela API | Montar payload | `codLogradouro` corresponde ao `cod_tipo` da descrição escolhida |
-| PV-END-010 | P0 | I | Endereço completo | Montar payload | `desEndereco`, `desLogradouro`, bairro, cidade, CEP, número e data são enviados por unidade |
+| PV-END-009 | P0 | I | Tipo selecionado retornado pela API | Montar payload | `codTipoLogradouro` corresponde ao `cod_tipo` da descrição escolhida |
+| PV-END-010 | P0 | I | Endereço completo | Montar payload | `desEndereco`, `desLogradouro`, tipo, referência, bairro, cidade, CEP, número e data são enviados por unidade |
 | PV-END-011 | P1 | I | Sem data de carga | Montar payload | `dtaTransacao` usa a data atual em `dd/MM/yyyy` |
 | PV-END-012 | P1 | I | Data digitada | Montar payload | Texto digitado é usado sem validação/formatação adicional ⚠ |
-| PV-END-013 | P1 | CH | Complemento e referência preenchidos | Montar payload ERP | Campos não são enviados em `peEndEntrega` ⚠ |
+| PV-END-013 | P1 | CH | Complemento e referência preenchidos | Montar payload ERP | Referência segue em `desReferencia`; complemento não é enviado ⚠ |
 | PV-END-014 | P1 | CH | Somente campo parcial preenchido | Montar payload | Estrutura pode conter `numCep: 0` e/ou `numLogradouro: 0` ⚠ |
 | PV-END-015 | P1 | CH | Número `123A` | Montar payload | `numLogradouro` é 123; parte alfabética é descartada ⚠ |
 | PV-END-016 | P1 | CH | Número `S/N` | Montar payload | `numLogradouro` resulta em 0 ⚠ |
@@ -352,8 +343,8 @@ As suítes versionadas ficam fora das imagens de produção. Rode `npm test -- -
 | PV-PRO-008 | P0 | I | API de cliente com CNPJ/fone/e-mail | Gerar | Contato é atualizado e aparece na proposta |
 | PV-PRO-009 | P1 | I | Consulta de contato falha | Gerar | Geração continua com dados já disponíveis/fallback |
 | PV-PRO-010 | P0 | F | Data conhecida | Gerar | Validade é exatamente emissão + 15 dias |
-| PV-PRO-011 | P0 | F | Frete selecionado | Gerar | Transportadora, prazo e valor entram; total = produtos + frete |
-| PV-PRO-012 | P0 | F | Frete não cotado | Gerar | Frete é omitido/não somado conforme template |
+| PV-PRO-011 | P0 | F | Cobrar na NF com frete cobrado | Gerar | Transportadora, prazo e valor cobrado entram; total = produtos + frete cobrado |
+| PV-PRO-012 | P0 | F | CIF | Gerar | Transportadora e prazo aparecem se houver seleção; valor do frete não aparece e não soma |
 | PV-PRO-013 | P1 | F | OC/endereço/data/obs Pedido preenchidos | Gerar | Dados aparecem nos campos correspondentes |
 | PV-PRO-014 | P0 | F | Modalidade/operação/sobra presentes | Gerar | Nenhum desses dados aparece no arquivo |
 | PV-PRO-015 | P0 | F | Itens com marca e princípio | Gerar | Código, descrição, princípio, marca, quantidade, unitário e total aparecem |
@@ -458,14 +449,14 @@ As suítes versionadas ficam fora das imagens de produção. Rode `npm test -- -
 
 | ID | Pri. | Tipo | Pré-condição | Ação | Resultado atual a registrar |
 |---|:---:|:---:|---|---|---|
-| PV-RSK-001 | P0 | CH | Itens do cliente A | Trocar para cliente B com defaults diferentes | Primeiro recálculo pode usar operação/condição ainda antigas; validar payload de impostos ⚠ |
-| PV-RSK-002 | P0 | CH | Itens carregados | Trocar somente condição | Itens não são recalculados globalmente ⚠ |
+| PV-RSK-001 | P0 | CH | Itens do cliente A | Trocar para cliente B com defaults diferentes | Cálculo Oracle é refeito com o novo contexto; resposta do contexto anterior é descartada |
+| PV-RSK-002 | P0 | CH | Itens carregados | Trocar somente condição | Cálculo Oracle é refeito para todos os itens |
 | PV-RSK-003 | P0 | CH | Frete cotado | Desmarcar item | Rateio antigo pode permanecer nos itens até recotar ⚠ |
 | PV-RSK-004 | P0 | CH | Frete cotado | Remover item | Soma rateada pode deixar de fechar com frete selecionado ⚠ |
 | PV-RSK-005 | P0 | CH | Frete cotado | Adicionar item | Novo item recebe frete zero; cotação anterior continua selecionada ⚠ |
 | PV-RSK-006 | P1 | CH | Falha de API tratada com `catch` vazio | Executar fluxo | Ausência de mensagem pode deixar dado faltante sem explicação ⚠ |
 | PV-RSK-007 | P1 | CH | Histórico API falha | Selecionar cliente | Sinaleira tende a vermelho/“Nunca comprado”, embora a causa seja erro ⚠ |
-| PV-RSK-008 | P1 | CH | Endereço apenas com complemento/referência | Montar ERP | `peEndEntrega` é criado sem transportar esses campos ⚠ |
+| PV-RSK-008 | P1 | CH | Endereço apenas com complemento/referência | Montar ERP | `peEndEntrega` é criado; a referência segue em `desReferencia` e o complemento não ⚠ |
 | PV-RSK-009 | P1 | CH | Modalidade 7 e mapa de situação ausente em chamada técnica | Montar payload | Fallback interno é situação 6, não 32 ⚠ |
 | PV-RSK-010 | P1 | CH | Operações concorrentes de loading | Disparar cargas próximas | Booleano compartilhado pode ser encerrado por uma operação antes de outra ⚠ |
 | PV-RSK-011 | P1 | CH | CSS carregado com outras telas | Inspecionar labels | Seletor global `label` pode afetar componentes externos ⚠ |

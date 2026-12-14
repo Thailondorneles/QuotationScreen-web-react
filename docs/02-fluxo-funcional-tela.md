@@ -51,7 +51,7 @@ Ao selecionar ou trocar o cliente, o sistema:
 - carrega últimas compras agrupadas por item;
 - recalcula dados de todos os itens existentes para o novo contexto.
 
-O recálculo reconsulta impostos, acordos e histórico por item/unidade. Item sem tributação é automaticamente desmarcado.
+O recálculo reconsulta acordos e histórico por item/unidade. Item sem tributação é automaticamente desmarcado.
 
 #### Sinaleira de histórico
 
@@ -154,8 +154,6 @@ Depois da inclusão, o sistema consulta em lote os detalhes do item e enriquece 
 - múltiplo;
 - dimensões, volume e peso;
 - preço e lista;
-- impostos;
-- ST/DIFAL;
 - acordo comercial;
 - última compra;
 - classificação;
@@ -163,17 +161,29 @@ Depois da inclusão, o sistema consulta em lote os detalhes do item e enriquece 
 
 ### 4.4 Grade principal
 
-A grade da esquerda mostra a identidade do produto. As grades 201 e 203 mostram dados específicos de cada unidade.
+Cada produto aparece em um cartão, que pode ser aberto ou recolhido pela seta ao lado do código. O cabeçalho do cartão mostra a identidade do produto, a classificação (AC ou MMT, com o mínimo) e a lixeira. Recolhido, o cartão mostra um resumo das unidades marcadas. A faixa colorida na lateral segue as cores da legenda.
+
+Acima dos cartões ficam a legenda, a ordenação (Item, Princ. ativo, Marca), os menus **Selecionar 201** e **Selecionar 203** e os botões **Expandir todos** e **Recolher todos**. Os totais por unidade aparecem abaixo dos cartões.
 
 #### Colunas por unidade
 
+Dentro do cartão, cada unidade ocupa uma linha, identificada pela etiqueta **MATRIZ 201** ou **FILIAL 203**:
+
 - Enviar.
-- Quantidade.
+- Unidade.
 - Estoque.
-- Valor de lista.
-- Valor total.
-- Sobra percentual.
+- Quantidade.
+- Preço unitário sem IVA.
+- IVA unitário, com o percentual.
+- Preço unitário com IVA.
+- Total sem IVA.
+- IVA total.
+- Total com IVA.
+- Sobra percentual editável, com o valor em reais.
+- Situação: Acima do mín., Abaixo do mín., Contrato ou Sem mínimo, além de ★ Maior sobra na unidade de maior sobra.
 - Informações detalhadas.
+
+IVA unitário e preço unitário com IVA são o IVA total e o total com IVA divididos pela quantidade, apenas para exibição. Durante um recálculo, as linhas que não mudaram mantêm os valores anteriores em cinza até o Oracle responder.
 
 ### 4.5 Seleção
 
@@ -200,14 +210,15 @@ A grade da esquerda mostra a identidade do produto. As grades 201 e 203 mostram 
 
 Ao editar a sobra, o sistema calcula o preço unitário necessário para atingir o percentual solicitado.
 
-- O percentual não pode atingir ou ultrapassar o limite matemático disponível depois dos tributos.
+- O preço é estimado com os valores do último cálculo Oracle do item e confirmado por novas simulações no Oracle, em até cinco tentativas. Se o Oracle não confirmar a sobra pedida, uma mensagem é exibida e o preço não muda.
+- Enquanto o cálculo do item não terminar, a tela pede para aguardar.
 - Lista promocional continua respeitando o preço mínimo.
 - O valor recalculado é arredondado para quatro casas.
 - Apenas navegar pelo campo não recalcula o preço; isso evita perda por arredondar a sobra exibida em duas casas.
 
 ### 4.9 Navegação por teclado
 
-Enter e Tab seguem esta ordem lógica, ignorando campos desabilitados:
+Enter e Tab seguem esta ordem lógica, ignorando campos desabilitados e campos de itens recolhidos:
 
 ```text
 201: todas as quantidades
@@ -237,7 +248,7 @@ O ícone de informação ao lado de “Itens” explica:
 | Marrom + `!` | Item sem tributação |
 | Vermelho + ampulheta | Lote com validade próxima |
 
-Também apresenta margens mínimas: AC 4%, MMT 6% e total da unidade 6%.
+Também apresenta as margens mínimas configuradas em `/conf`. Os padrões são AC 4%, MMT 6% e total da unidade 6% (4% quando a unidade só tem itens AC).
 
 #### Prioridade da cor da linha
 
@@ -257,10 +268,11 @@ Exibe, conforme disponibilidade:
 
 - custo médio;
 - preço, quantidade e totais;
-- ICMS, ST, DIFAL, PIS, COFINS, IPI, FCP e Funrural;
+- ICMS (ou ICMS provisório), DIFAL, ST, PIS, Cofins, CBS, IBS estadual, IBS municipal, IPI, FCP e ICMS desonerado (Funrural), com base e alíquota;
+- base IBS/CBS, IVA (IBS + CBS) e total com IVA;
 - frete rateado;
 - sobra em valor;
-- transportadora e prazo;
+- transportadora, frete cobrado e prazo;
 - última compra e ticket médio;
 - pedidos vinculados a acordo;
 - histórico de até cinco compras.
@@ -343,23 +355,25 @@ Campos disponíveis:
 - referência;
 - data da carga.
 
-O payload ERP atual envia endereço combinado, logradouro, código do tipo, bairro, código da cidade, CEP, número e data. Complemento e referência estão disponíveis na tela e no modelo da proposta, mas não são enviados no `peEndEntrega` atual. O PDF apresenta ambos; o Excel apresenta o complemento, mas atualmente omite a referência.
+O payload ERP envia endereço combinado, logradouro, código do tipo (`codTipoLogradouro`), referência (`desReferencia`), bairro, código da cidade, CEP, número e data. O complemento está disponível na tela e na proposta, mas não é enviado no `peEndEntrega`. O PDF apresenta complemento e referência; o Excel apresenta o complemento e omite a referência.
 
 ## 10. Emissão de proposta
 
 ### Validações
 
+- cálculo Oracle concluído para a cotação atual;
+- data da carga válida, quando informada;
 - cliente selecionado;
 - condição de pagamento selecionada;
 - pelo menos um item marcado.
 
 ### Saída
 
-- usuário escolhe PDF ou Excel;
+- usuário escolhe PDF, Excel ou Contrato PDF;
 - o contato do cliente é atualizado por `clientes/{codigo}`;
 - somente itens selecionados são considerados;
 - cada unidade produz um arquivo independente;
-- frete entra apenas quando cotado;
+- o frete aparece quando há transportadora selecionada ou cobrança na NF; o valor só aparece e só soma no total em **Cobrar na NF**;
 - a validade usa `PROPOSTA_VALIDADE_DIAS`, com padrão de 15 dias após a emissão;
 - download ocorre no navegador;
 - nada é salvo no backend.

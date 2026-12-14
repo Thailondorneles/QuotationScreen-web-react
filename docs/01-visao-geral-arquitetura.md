@@ -1,8 +1,5 @@
 # 01 — Visão geral e arquitetura
 
-> **07/10/2026:** referencias a conexao direta, pool, SQL e log Oracle neste documento descrevem a implementacao anterior. O backend atual usa HTTP para dados e auditoria: consulte [Acesso a dados por APIs](16-acesso-dados-apis.md). Nao configure credenciais ou bibliotecas Oracle neste projeto.
-
-
 ## 1. Finalidade do sistema
 
 O simulador apoia a elaboração de pedidos de venda para duas unidades, calcula o resultado econômico estimado de cada item, consulta frete, permite emitir propostas comerciais e integra pedidos ao ERP.
@@ -85,25 +82,29 @@ flowchart TB
 
 - `src/index.js`: inicialização do React.
 - `src/App.js`: carrega o tema e confirma a sessão antes de liberar as rotas internas.
-- `src/routes.js`: define o menu em `/`, a listagem em `/pedidos`, a cotação em `/pedido` ou `/pedido/:numSeqPedido`, Demandas em `/demanda-contratos` e Configurações em `/conf`.
+- `src/routes.js`: define o menu em `/`, a listagem em `/pedidos`, a cotação em `/pedido`, `/pedido/:numSeqPedido` ou `/pedido/:numSeqPedido/versoes/:versao` (versão anterior), Demandas em `/demanda-contratos` e Configurações em `/conf`.
 - `src/views/RootLayout.js`: renderiza cabeçalho e conteúdo.
-- `src/views/PedidoVenda.js`: concentra o fluxo principal.
+- `src/views/PedidoVenda.js`: monta a tela da cotação. O estado e as ações ficam em `src/hooks/pedido`, e as regras sem interface, em `src/domain/pedido`.
+- `src/views/Pedidos.js` e `src/views/DemandaContratos.js`: listagem de cotações e módulo de demandas.
 
 ### Componentes
 
 ```text
 RootLayout
 ├── Header
+├── Pedidos
+├── DemandaContratos
+│   └── components/demandaContratos (Meu painel, Clientes, Negociações e Alertas)
 └── PedidoVenda
-    ├── LOVs cadastrais
-    │   ├── LovClientes
-    │   ├── LovRepresentantes
-    │   ├── LovOperacoes
-    │   ├── LovCondPgto
-    │   ├── LovItens
-    │   ├── LovCep / LovUf / LovCidades
-    │   └── LovEnderecos
-    ├── LovObservacao
+    ├── components/pedido
+    │   ├── CabecalhoPedido (LovClientes, LovRepresentantes, LovOperacoes, LovCondPgto)
+    │   ├── ItensPedido (LovItens, ModalImportarItens e cartões por item)
+    │   ├── ObservacoesPedido (LovObservacao)
+    │   ├── OrdemCompraPedido
+    │   ├── TriangulacaoPedido
+    │   ├── EnderecoEntregaPedido (LovCep, LovUf, LovCidades, LovEnderecos)
+    │   ├── AcoesPedido
+    │   └── HistoricoVersoesPedido
     ├── LovUnidadesPedido
     ├── ModalErro / sucesso
     ├── ModalConfirmacao
@@ -115,17 +116,18 @@ RootLayout
 
 | Camada | Responsabilidade |
 |---|---|
-| `views` | Estado e coordenação do caso de uso |
+| `views` | Montagem das telas e navegação interna |
 | `components` | Interface reutilizável e interação modal |
 | `services` | Acesso a API ou geração de saída |
 | `config` | Clientes HTTP e configurações estáticas |
-| `hooks` | Paginação/cache reutilizável de LOV |
+| `hooks` | Estado e ações da cotação (`hooks/pedido`), consultas das demandas (`hooks/demandaContratos`) e paginação de LOV |
+| `domain` | Regras sem interface: montagem do pedido, tributação Oracle, contratos, alertas e sugestões |
 | `utils` | Formatação e entrada monetária |
 | `style` | CSS por contexto |
 
 ## 6. Estado da tela
 
-O estado é mantido em memória por `PedidoVenda`. Os principais grupos são:
+O estado da cotação é mantido em memória por `useEstadoPedido` e coordenado por `usePedidoVenda`. Os principais grupos são:
 
 - **Entidades:** cliente, cliente detalhado, representante, operação, condição, triangulação, UF e cidade.
 - **Digitação:** códigos e campos de endereço, ordem de compra e data de carga.
@@ -162,10 +164,9 @@ Na topologia padrão de produção com Docker/Podman e Nginx, o frontend usa cam
 
 ## 9. Concorrência e cache
 
-- Requisições repetidas de impostos usam cache de cinco minutos por contexto completo.
 - Clientes, itens e lotes também possuem cache de cinco minutos.
 - O hook reutilizável de paginação possui suporte a cache por `cacheKey`, mas as LOVs atuais não fornecem essa chave; esse cache compartilhado permanece inativo.
-- Alguns serviços de catálogo, lotes, impostos e dados auxiliares compartilham promessas em andamento para evitar duplicação.
+- Alguns serviços de catálogo, lotes e dados auxiliares compartilham promessas em andamento para evitar duplicação.
 - Enriquecimento de itens limita concorrência, normalmente a três, quatro ou cinco chamadas simultâneas conforme o fluxo.
 - As LOVs baseadas no hook paginado, além das LOVs de clientes e itens, usam identificadores de requisição para evitar que respostas antigas sobrescrevam o estado mais recente; essa proteção não é universal em todos os componentes.
 
@@ -185,10 +186,9 @@ O Oracle calcula preços, tributos e sobra da cotação. O navegador calcula o r
 
 ## 11. Pontos de atenção arquiteturais
 
-1. `PedidoVenda.js` concentra muitas responsabilidades e é um ponto natural de refatoração futura.
-2. O backend reúne rotas em `server.js` e mantém serviços separados para sessão, carteira, prazos e auditoria.
-3. Alguns erros de consultas auxiliares são silenciados ou exibidos com `alert`, enquanto outros usam modal.
-4. As suítes automatizadas do frontend e backend cobrem regressões e cenários simulados. A integração com o NL e a capacidade do ORDS precisam ser verificadas no ambiente de teste.
-5. Cálculos dependem de campos e semânticas de APIs legadas; alterações de contrato devem ser tratadas como mudanças críticas.
-6. Trocas de contexto comercial precisam invalidar preço, tributação e frete de forma coordenada; hoje essa invalidação não é uniforme para todos os campos.
-7. O envio simultâneo de 201 e 203 pode terminar parcialmente: uma unidade pode ser criada mesmo que a outra apresente erro.
+1. O backend reúne rotas em `server.js` e mantém serviços separados para sessão, carteira, prazos e auditoria.
+2. Alguns erros de consultas auxiliares são silenciados ou exibidos com `alert`, enquanto outros usam modal.
+3. As suítes automatizadas do frontend e backend cobrem regressões e cenários simulados. A integração com o NL e a capacidade do ORDS precisam ser verificadas no ambiente de teste.
+4. Cálculos dependem de campos e semânticas de APIs legadas; alterações de contrato devem ser tratadas como mudanças críticas.
+5. Trocas de contexto comercial precisam invalidar preço, tributação e frete de forma coordenada; hoje essa invalidação não é uniforme para todos os campos.
+6. O envio simultâneo de 201 e 203 pode terminar parcialmente: uma unidade pode ser criada mesmo que a outra apresente erro.

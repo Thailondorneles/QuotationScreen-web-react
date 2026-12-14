@@ -1,23 +1,14 @@
 # Demanda contratos
 
-## Modelo proposto para Meu painel
+## Meu painel
 
-O [DDL do Meu painel](sql/es_demanda_meu_painel.sql) cria uma única tabela, `ES_DEM_ATIVIDADE`. Ela guarda atividades e mudanças de andamento por cliente e representante. A carteira atual continua vindo do NL. O representante gravado na atividade identifica quem a registrou e preserva o histórico se a carteira mudar. Os handlers precisam validar a carteira atual e obter o representante pela sessão.
+A tabela `ES_DEM_ATIVIDADE` guarda atividades e mudanças de andamento por cliente e representante. A carteira atual continua vindo do NL. O representante gravado na atividade identifica quem a registrou e preserva o histórico se a carteira mudar. Os handlers precisam validar a carteira atual e obter o representante pela sessão.
 
 Visita e videoconferência têm códigos distintos, embora ambas apareçam com prefixo 1 na referência visual. Treinamento tem duração em minutos. A unidade fica opcional até definir como será escolhida no formulário. O campo `marcas_json` recebe um array de nomes, por exemplo `["Marca A", "Marca B"]`. O handler deve aceitar apenas arrays de textos válidos e pode usar `JSON_TABLE` para filtrar por marca.
 
 Cada atividade é identificada por `seq_atividade`. Para uma negociação, `sta_andamento` armazena o status atual. O POST usa `EM_ANDAMENTO` quando o status é omitido.
 
-Proposta de API para o Express, com operações internas equivalentes no ORDS:
-
-| Operação | Rota sugerida |
-| --- | --- |
-| Listar as anotações de um cliente | GET `/api/demandas/clientes/:codigo/atividades` |
-| Registrar uma atividade ou abrir uma negociação | POST `/api/demandas/clientes/:codigo/atividades` |
-| Registrar uma mudança de andamento | POST `/api/demandas/negociacoes/:id/andamentos` |
-| Consultar indicadores e linhas do painel | GET `/api/demandas/meu-painel` com período e unidade |
-
-O **Meu Painel** consulta e grava atividades via `/api/unimed/atividades`. O Express valida o cliente na carteira e obtém o representante pela sessão. Na chamada ao ORDS, envia `cod_cliente` e `cod_rep_externo` no JSON do POST e do PUT e usa esses campos como filtros no GET. O POST devolve o `seq_atividade` gerado. O PUT da edição da anotação recebe esse ID no JSON e preserva o tipo e o andamento. Após validar a atividade no escopo da sessão, o Express envia somente `seq_atividade` na query string do DELETE ao ORDS. [Sources do POST, PUT e DELETE](sql/es_dem_atividade_handlers.sql)
+O **Meu Painel** consulta e grava atividades via `/api/unimed/atividades`. O Express valida o cliente na carteira e obtém o representante pela sessão. Na chamada ao ORDS, envia `cod_cliente` e `cod_rep_externo` no JSON do POST e do PUT e usa esses campos como filtros no GET. O POST devolve o `seq_atividade` gerado. O PUT da edição da anotação recebe esse ID no JSON e preserva o tipo e o andamento. Após validar a atividade no escopo da sessão, o Express envia somente `seq_atividade` na query string do DELETE ao ORDS.
 
 Os indicadores, os gráficos e o Excel refletem os registros do banco e os filtros de período e unidade. Visitas e videoconferências são contadas separadamente, uma de cada tipo por cliente e dia. O tempo de treinamento é registrado em minutos e exibido em horas.
 
@@ -27,40 +18,46 @@ O funil usa as anotações da carteira que também aparecem em **Negociações �
 
 ### Integração no ORDS
 
-Execute a [migração de andamento](sql/es_dem_atividade_andamento.sql) no schema da tabela `ES_DEM_ATIVIDADE`. Revise as restrições existentes em `USER_CONSTRAINTS` para `TIP_ATIVIDADE` e `STA_ANDAMENTO`. A negociação aceita `EM_ANDAMENTO`, `FECHADO` e `PERDIDO`. A proposta aceita `APRESENTADO`, `FECHADO` e `PERDIDO`. Preserve `NULL` para os registros legados e demais tipos de atividade.
+Confirme se a [migração de andamento](sql/es_dem_atividade_andamento.sql) já foi aplicada no schema da tabela `ES_DEM_ATIVIDADE` (coluna `DTA_ANDAMENTO` e procedimento `es_dem_alterar_andamento`); se não, execute-a. Revise as restrições existentes em `USER_CONSTRAINTS` para `TIP_ATIVIDADE` e `STA_ANDAMENTO`. A negociação aceita `EM_ANDAMENTO`, `FECHADO` e `PERDIDO`. A proposta aceita `APRESENTADO`, `FECHADO` e `PERDIDO`. Preserve `NULL` para os registros legados e demais tipos de atividade.
 
-- No GET existente de `atividades`, inclua `TO_CHAR(a.dta_andamento, 'YYYY-MM-DD') AS dta_andamento` na projeção, com o alias usado pelo handler.
-- No POST existente, valide e grave o andamento enviado de acordo com o tipo. Quando o campo for omitido, use `EM_ANDAMENTO` para negociação e `APRESENTADO` para proposta. A tela omite o andamento ao criar uma proposta apresentada para manter a compatibilidade com o ORDS anterior à migração. Se o registro voltar sem andamento, ele aparece como apresentado. A data do registro serve como referência inicial.
-- No PUT existente, após a leitura e validação do JSON e antes do fluxo de edição dos outros campos, encaminhe o payload de situação para o procedimento. Use o mesmo CLOB de `:body_text` que o handler lê para a edição. [Parâmetros implícitos do ORDS](https://docs.oracle.com/en/database/oracle/oracle-rest-data-services/25.4/orddg/implicit-parameters.html)
+- O GET de `atividades` faz `SELECT *` na tabela e passa a devolver `dta_andamento` assim que a coluna existir. A tela usa só a data (os dez primeiros caracteres). Para a data não depender do fuso da serialização, prefira projetar `TO_CHAR(dta_andamento, 'YYYY-MM-DD') AS dta_andamento`.
+- O POST já grava `EM_ANDAMENTO` em negociação quando o andamento é omitido. Em proposta sem andamento grava `NULL`, que a tela e o procedimento tratam como apresentada. A tela omite o andamento ao criar uma proposta apresentada para manter a compatibilidade com o ORDS anterior à migração. A data do registro serve como referência inicial.
+- O PUT atual não trata a mudança de andamento. Ele exige `dta_atividade` e responde 400 (`ATIVIDADE_INVALIDA`) ao JSON de andamento que o Express envia: `seq_atividade`, `cod_cliente`, `cod_rep_externo`, `sta_andamento_anterior` e `sta_andamento`. Inclua o desvio abaixo logo depois da validação de `v_seq` e antes da leitura de `dta_atividade`.
 
-Use `v_body` para o CLOB já lido pelo handler. Declare `v_json JSON_OBJECT_T`, `v_resposta JSON_OBJECT_T`, `v_dta_andamento DATE` e `v_status NUMBER` como variáveis locais. O Express obtém o código do representante pela sessão e valida o cliente na carteira.
+O handler lê o corpo com `APEX_JSON.parse(p_values => v_json, ...)` e libera `v_body` em seguida, por isso o desvio usa `v_json`. Declare `v_dta_andamento DATE` e `v_status NUMBER` junto das demais variáveis. O procedimento não faz `COMMIT`: o handler confirma ou desfaz. O Express obtém o código do representante pela sessão e valida o cliente na carteira.
 
 ```sql
-v_json := JSON_OBJECT_T.parse(v_body);
-IF v_json.has('sta_andamento') THEN
+IF APEX_JSON.does_exist(p_path => 'sta_andamento', p_values => v_json) THEN
+    v_cliente := APEX_JSON.get_number('cod_cliente', p_values => v_json);
+    v_rep := APEX_JSON.get_number('cod_rep_externo', p_values => v_json);
     es_dem_alterar_andamento(
-        v_json.get_number('seq_atividade'),
-        v_json.get_number('cod_cliente'),
-        v_json.get_number('cod_rep_externo'),
-        v_json.get_string('sta_andamento_anterior'),
-        v_json.get_string('sta_andamento'),
-        v_dta_andamento,
-        v_status
+        p_seq_atividade   => v_seq,
+        p_cod_cliente     => v_cliente,
+        p_cod_rep_externo => v_rep,
+        p_anterior        => APEX_JSON.get_varchar2('sta_andamento_anterior', p_values => v_json),
+        p_andamento       => APEX_JSON.get_varchar2('sta_andamento', p_values => v_json),
+        p_dta_andamento   => v_dta_andamento,
+        p_http_status     => v_status
     );
-    :status_code := v_status;
-
     IF v_status = 200 THEN
-        v_resposta := JSON_OBJECT_T();
-        v_resposta.put('seq_atividade', v_json.get_number('seq_atividade'));
-        v_resposta.put('sta_andamento', v_json.get_string('sta_andamento'));
-        v_resposta.put('dta_andamento', TO_CHAR(v_dta_andamento, 'YYYY-MM-DD'));
         COMMIT;
-        owa_util.mime_header('application/json', FALSE);
-        owa_util.http_header_close;
-        htp.prn(v_resposta.to_string());
     ELSE
         ROLLBACK;
     END IF;
+    OWA_UTIL.status_line(v_status, bclose_header => FALSE);
+    OWA_UTIL.mime_header('application/json', TRUE);
+    APEX_JSON.open_object;
+    IF v_status = 200 THEN
+        APEX_JSON.write('seq_atividade', v_seq);
+        APEX_JSON.write('sta_andamento', APEX_JSON.get_varchar2('sta_andamento', p_values => v_json));
+        APEX_JSON.write('dta_andamento', TO_CHAR(v_dta_andamento, 'YYYY-MM-DD'));
+    ELSE
+        APEX_JSON.write('codigo', CASE v_status
+            WHEN 404 THEN 'ATIVIDADE_NAO_ENCONTRADA'
+            WHEN 409 THEN 'ANDAMENTO_ALTERADO'
+            ELSE 'ANDAMENTO_INVALIDO' END);
+    END IF;
+    APEX_JSON.close_object;
     RETURN;
 END IF;
 ```
@@ -163,6 +160,30 @@ O Express verifica a carteira do cliente antes de encaminhar `notasSaida`. Para 
 - Ambas as listas têm cabeçalho fixo e rolagem limitada à altura das primeiras dez linhas.
 
 Arquivos: `services/demandaContratos/vendas.js`, `domain/demandaContratos/sugestoes.js` e `components/demandaContratos/SugestaoVisita.js`.
+
+## Alertas e contadores
+
+A área **Alertas** tem as subabas Visitas, Vencimentos e Reservas pendentes. Ao abrir `/demanda-contratos`, a tela começa em segundo plano a consulta dos contratos e reservas de toda a carteira (situações 37 e 14) e a das propostas aguardando o cliente. Assim, os contadores de **Negociações**, **Aguardando cliente**, **Alertas** e de cada subaba aparecem sem entrar nas abas. O número da aba Alertas é a soma dos contadores de Visitas, Vencimentos e Reservas pendentes.
+
+Os números refletem o momento da abertura e mudam com **Atualizar** ou ao abrir a tela de novo. Se a consulta em segundo plano falhar, o contador não aparece e o erro é mostrado ao entrar na aba. Visão geral, Visitas, Vencimentos e Reservas pendentes usam a mesma consulta, guardada por cinco minutos no navegador.
+
+## Alertas: visitas
+
+Subaba **Alertas → Visitas**. Mostra os clientes da carteira com itens de contrato parados. Item parado é o item de contrato vigente com pelo menos N meses de vigência e sem consumo nos últimos N meses fechados, em que N vem do filtro **Sem consumo há** (3, 4 ou 6 meses; padrão 3). O valor parado por mês usa a quantidade do contrato 37 vezes o preço; sem contrato vinculado, usa a quantidade da reserva. O contador da subaba é o número de clientes com aviso de visita.
+
+Filtros: unidade, cliente (código ou nome), Sem consumo há e Mostrar (só clientes com aviso de visita ou todos os clientes), além de Atualizar e Exportar Excel. Ao clicar no cliente, abre a lista dos itens parados, com pedido, item, contratado/mês, reserva/mês, tempo sem consumo, último consumo e vigência.
+
+**Registrar visita** abre o histórico do cliente com o tipo de visita. A visita conta quando foi registrada desde o primeiro dia do período analisado (com 3 meses, desde o dia 1º de três meses atrás); a linha passa a mostrar "Visita feita em dd/mm/aaaa".
+
+Arquivos: `domain/demandaContratos/visitas.js` e `components/demandaContratos/AlertasVisitas.js`.
+
+## Alertas: vencimentos
+
+Subaba **Alertas → Vencimentos**. Lista um pedido por linha: a reserva (14) ou o contrato (37) sem reserva, pela data final (data da carga). A situação é "Vence em X d" até 60 dias do fim, "Vencido há X d", "Vigente" ou "Sem data final". O contador da subaba é o número de pedidos que vencem nos próximos 60 dias.
+
+Filtros: unidade e Período (a vencer no período de alerta, vencidos, todos ou sem data final), além de Atualizar e Exportar Excel. As colunas mostram fim, situação, cliente, representante, pedidos (o 14 com o contrato 37 vinculado, ou o 37 sem pedido de reserva), emissão, itens, contratado, consumido e efetividade. Contratado = quantidade mensal × meses de vigência × preço; consumido = consumo total × preço, como na Visão geral.
+
+Arquivos: `domain/demandaContratos/vencimentos.js` e `components/demandaContratos/AlertasVencimentos.js`.
 
 ## Alertas: reservas pendentes
 

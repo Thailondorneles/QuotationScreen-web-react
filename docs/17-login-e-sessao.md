@@ -27,7 +27,7 @@ O Express gera o token aleatório e envia seu hash SHA-256 ao ORDS. A `ES_WEB_SE
 | `POST auth/sessao/validar` | `token_hash`, `registrar_atividade` e os prazos quando renova | `200` com `cod_pessoa` e `validade_ms` na sessão válida. Na inválida, `codigo: "SESSAO_INVALIDA"` |
 | `POST auth/sessao/revogar` | `token_hash` | `200` com `codigo: "SESSAO_REVOGADA"` ou `204` |
 
-Execute `sql/es_pars_conf_prazos_sessao.sql` para cadastrar os parâmetros 50 e 51. O Express lê `SESSAO_INATIVIDADE_MINUTOS` e `SESSAO_LIMITE_ABSOLUTO_MINUTOS` da `ES_PARS_CONF` via ORDS, com padrões de 30 e 480 quando as linhas ainda não existem. Os perfis listados no parâmetro 100 podem alterar esses campos em `/conf`. O Express usa o novo prazo nos próximos logins e renovações e invalida a leitura local ao salvar. A verificação de sessão e a leitura de `parsConf` na abertura do app não renovam a inatividade.
+O Express lê `SESSAO_INATIVIDADE_MINUTOS` e `SESSAO_LIMITE_ABSOLUTO_MINUTOS` da `ES_PARS_CONF` via ORDS, com padrões de 30 e 480 quando as linhas ainda não existem. Os perfis listados no parâmetro 100 podem alterar esses campos em `/conf`. O Express usa o novo prazo nos próximos logins e renovações e invalida a leitura local ao salvar. A verificação de sessão e a leitura de `parsConf` na abertura do app não renovam a inatividade.
 
 Para montar a identificação do cabeçalho, o Express consulta `GET usuario?usuario=<cod_pessoa>` no ORDS após validar a sessão. A consulta usa o código de pessoa da sessão e aproveita `des_pessoa`, `cod_perfil` e `des_perfil` para exibição. Se o cadastro estiver indisponível, o cabeçalho usa os dados que já vieram na autenticação.
 

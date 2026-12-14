@@ -1,8 +1,5 @@
 # 05 — Contrato do payload ERP
 
-> **07/10/2026:** referencias a conexao direta, pool, SQL e log Oracle neste documento descrevem a implementacao anterior. O backend atual usa HTTP para dados e auditoria: consulte [Acesso a dados por APIs](16-acesso-dados-apis.md). Nao configure credenciais ou bibliotecas Oracle neste projeto.
-
-
 ## 1. Regra de geração
 
 O frontend gera um JSON independente para cada unidade escolhida que possua itens marcados.
@@ -184,7 +181,8 @@ O objeto é criado quando existe pelo menos um destes valores: CEP, logradouro, 
 | `codCompl` | number | `0` |
 | `desEndereco` | string | Tipo + logradouro, ou somente logradouro |
 | `desLogradouro` | string | Logradouro sem o tipo |
-| `codLogradouro` | number/string | `cod_tipo` encontrado pelo `des_tipo` selecionado |
+| `codTipoLogradouro` | number/string | `cod_tipo` encontrado pelo `des_tipo` selecionado |
+| `desReferencia` | string | Referência do endereço |
 | `desBairro` | string | Bairro |
 | `codCidade` | number | Código IBGE digitado/selecionado |
 | `numCep` | number | Somente dígitos |
@@ -195,7 +193,6 @@ O objeto é criado quando existe pelo menos um destes valores: CEP, logradouro, 
 ### Campos de tela não enviados atualmente
 
 - complemento;
-- referência;
 - descrição da cidade;
 - UF.
 
@@ -280,7 +277,7 @@ Ao adicionar ou mudar um campo:
 - Em **Cobrar na NF**, o vendedor informa um percentual do custo do frete (0 a 100%) ou um valor total em reais. O total em reais é rateado entre unidades proporcionalmente ao custo; sem custo informado, usa as quantidades selecionadas. O rateio conserva os centavos.
 - A sobra considera o custo do frete como despesa e a cobrança como receita, mantendo o valor dos produtos como base do percentual. As bases tributárias usam apenas a cobrança, conforme os indicadores de impostos já configurados.
 - O custo do frete é obtido pela cotação do SimFrete. A cobrança ao cliente é configurada separadamente em **Cobrar na NF**.
-- Complemento e referência de endereço não são enviados.
+- O complemento do endereço não é enviado; a referência segue em `desReferencia`.
 - Endereço parcial pode preservar `numCep: 0` e `numLogradouro: 0`, pois zeros não são removidos pela limpeza.
 - `numItem` mantém a identidade criada para o produto e pode apresentar lacunas dentro do pedido de uma unidade.
 - A tela calcula a situação para mostrar a confirmação de aprovação, mas o backend recalcula e envia a dele. As regras repetidas estão listadas no início de `backend-simfrete/services/pedidoErp.js` e devem mudar junto com as do frontend.

@@ -114,7 +114,7 @@ A condição também pode vir automaticamente. O indicador ao lado do campo apre
 
 Essas cores são informativas e não bloqueiam o pedido.
 
-> **Limitação conhecida:** trocar manualmente a condição de pagamento não dispara o mesmo recálculo global executado na troca de cliente ou operação. Para evitar trabalhar com tributação/preço antigo, defina a condição antes de adicionar os itens. Se precisar alterá-la depois, remova e inclua novamente os itens ou valide o resultado com o suporte.
+Trocar cliente, operação ou condição de pagamento refaz o cálculo de preços e tributos no Oracle para todos os itens.
 
 ### 4.5. Consumidor final
 
@@ -170,10 +170,7 @@ Durante a consulta, o loading principal cobre toda a área visível da lista. Os
 
 ### 5.3. Resultado da inclusão
 
-Cada produto cria uma linha lógica à esquerda e duas linhas operacionais:
-
-- uma em 201;
-- uma em 203.
+Cada produto aparece em um cartão, com uma linha para a **MATRIZ 201** e outra para a **FILIAL 203**. A seta ao lado do código abre ou recolhe o cartão; recolhido, ele mostra um resumo das unidades marcadas.
 
 Depois da inclusão, aguarde o carregamento de estoque, preço, custo, tributação, múltiplo, peso, volume, acordos e histórico.
 
@@ -189,9 +186,9 @@ Use o checkbox **Enviar** em cada unidade. Somente itens marcados participam de:
 - avaliação de margem;
 - integração ERP.
 
-O menu **Selecionar** de cada unidade permite marcar ou desmarcar todos os itens daquela unidade. Item sem tributação permanece desmarcado.
+Os menus **Selecionar 201** e **Selecionar 203**, acima dos cartões, marcam ou desmarcam todos os itens daquela unidade. Item sem tributação permanece desmarcado. **Expandir todos** e **Recolher todos** abrem ou fecham todos os cartões.
 
-O ícone de lixeira na tabela principal remove o produto inteiro, tanto da 201 quanto da 203.
+O ícone de lixeira no cabeçalho do cartão remove o produto inteiro, tanto da 201 quanto da 203.
 
 ### 6.2. Informar a quantidade
 
@@ -223,7 +220,8 @@ Regras especiais:
 Também é possível alterar diretamente **Sobra %**. Ao sair do campo, a tela calcula o preço necessário para atingir a margem solicitada.
 
 - O preço resultante mantém quatro casas.
-- A sobra solicitada deve ser menor que o limite matemático disponível depois dos tributos.
+- O preço é confirmado no Oracle. Se o Oracle não confirmar a sobra pedida, uma mensagem é exibida e o preço não muda.
+- Aguarde o cálculo do item terminar antes de informar a sobra.
 - Em lista promocional, o preço calculado não pode ficar abaixo do mínimo.
 - Em contrato, preço e sobra ficam desabilitados.
 - Apenas passar pelo campo sem mudar o conteúdo não recalcula o preço.
@@ -260,7 +258,7 @@ Enter, Tab e as respectivas combinações com Shift percorrem os campos visívei
 | Tab | Avança; na extremidade, segue o fluxo normal do navegador |
 | Shift + Tab | Retrocede; na extremidade, segue o fluxo normal |
 
-O conteúdo do próximo campo é selecionado, facilitando a substituição. Campos desabilitados são ignorados.
+O conteúdo do próximo campo é selecionado, facilitando a substituição. Campos desabilitados e campos de itens recolhidos são ignorados.
 
 Quando uma mensagem possui somente **OK**, o botão recebe foco automaticamente. Pressione Enter para fechá-la. Se a mensagem estiver ligada a um campo inválido, o foco retorna ao campo depois do fechamento.
 
@@ -410,7 +408,7 @@ Campos disponíveis:
 
 Selecionar um CEP preenche logradouro, bairro, tipo, cidade e UF quando a API retorna esses dados.
 
-O ERP recebe atualmente logradouro, código do tipo, bairro, código da cidade, CEP, número e data. Complemento e referência não são enviados em `peEndEntrega`. No documento comercial, o PDF apresenta ambos; o Excel apresenta o complemento, mas omite a referência no comportamento atual.
+O ERP recebe logradouro, código do tipo, referência, bairro, código da cidade, CEP, número e data. O complemento não é enviado em `peEndEntrega`. No documento comercial, o PDF apresenta complemento e referência; o Excel apresenta o complemento e omite a referência.
 
 > **Boa prática:** evite endereço parcial. Número não numérico, como `S/N`, é reduzido a dígitos no payload atual e pode resultar em zero.
 
@@ -423,13 +421,15 @@ O ERP recebe atualmente logradouro, código do tipo, bairro, código da cidade, 
 - Cliente selecionado.
 - Condição de pagamento selecionada.
 - Pelo menos um item marcado.
+- Cálculo de preços e tributos concluído.
+- Data da carga válida, quando informada.
 
 Operação e ordem de compra não são obrigatórias para a proposta.
 
 ### 14.2. Gerar
 
 1. Clique em **Emitir proposta**.
-2. Escolha **PDF** ou **Excel**.
+2. Escolha **PDF**, **Excel** ou **Contrato PDF**.
 3. Aguarde “Gerando arquivos...”.
 4. Autorize o navegador a baixar vários arquivos, se solicitado.
 
@@ -446,9 +446,9 @@ A proposta inclui, conforme disponibilidade:
 - condição de pagamento;
 - ordem de compra no PDF; o Excel atual não a apresenta;
 - endereço e data de carga; a referência do endereço aparece somente no PDF atual;
-- itens marcados, com código, descrição, princípio ativo, marca, quantidade e valores;
+- itens marcados, com código, descrição, princípio ativo, marca, unidade de medida, quantidade e valores;
 - observações marcadas para pedido;
-- transportadora, prazo e frete, somente quando cotado;
+- transportadora e prazo, quando selecionados; o valor do frete aparece e soma no total somente em **Cobrar na NF**;
 - total dos produtos e total da proposta.
 
 Não inclui:
@@ -458,6 +458,8 @@ Não inclui:
 - operação;
 - situação ERP;
 - itens desmarcados.
+
+O **Contrato PDF** segue o modelo de contrato: mostra o total mensal e a estimativa para seis meses e não mostra o frete.
 
 O arquivo é somente baixado; não há gravação de proposta no backend.
 
@@ -566,13 +568,11 @@ Em erro, anote:
 
 | Tema | Comportamento atual | Conduta recomendada |
 |---|---|---|
-| Condição alterada após incluir itens | Não há recálculo global explícito | Definir antes dos itens ou reincluí-los |
 | Mudança após cotação | Frete pode permanecer desatualizado | Recotar sempre |
 | Endereço alternativo | SimFrete usa cidade cadastral do cliente | Validar destino com suporte quando divergente |
-| Preço com vírgula no frete | Conversão pode falhar no payload do SimFrete | Registrar erro e validar valor enviado |
 | Quantidade maior que estoque | Não bloqueia | Conferir disponibilidade |
 | Preço zero no ERP | Validação atual não bloqueia | Revisar todos os valores |
-| Complemento e referência | Não seguem no `peEndEntrega` | Colocar informação essencial em observação, se autorizado |
+| Complemento | Não segue no `peEndEntrega` | Colocar informação essencial em observação, se autorizado |
 | Número alfanumérico | Payload preserva apenas dígitos | Validar endereço resultante |
 | Cor verde de sobra | Indica apenas valor não negativo | Conferir os mínimos da legenda |
 | Sequência na aprovação | Pode divergir da sequência visível | Identificar também pelo código do item |

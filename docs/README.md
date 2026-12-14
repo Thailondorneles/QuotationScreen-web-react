@@ -1,18 +1,15 @@
 # Documentação do Simulador de Pedido de Venda
 
-> **07/10/2026:** referencias a conexao direta, pool, SQL e log Oracle neste documento descrevem a implementacao anterior. O backend atual usa HTTP para dados e auditoria: consulte [Acesso a dados por APIs](16-acesso-dados-apis.md). Nao configure credenciais ou bibliotecas Oracle neste projeto.
-
-
 ## Objetivo
 
 Este conjunto de documentos descreve o funcionamento atual do simulador de pedido de venda, desde a seleção do cliente até a emissão de proposta e a integração com o ERP.
 
-A primeira versão partiu do código de **18/08/2026**. Os guias operacionais foram revistos em **25/11/2026**.
+A primeira versão partiu do código de **18/08/2026**. Os guias operacionais foram revistos em **15/12/2026**.
 
 | Propriedade | Valor |
 |---|---|
 | Baseline | Comportamento implementado (*as is*) |
-| Revisão dos guias | 25/11/2026 |
+| Revisão dos guias | 15/12/2026 |
 | Sistema | Simulador de Pedido de Venda |
 | Unidades cobertas | 201 — Matriz; 203 — Filial |
 
@@ -25,8 +22,6 @@ A primeira versão partiu do código de **18/08/2026**. Os guias operacionais fo
 - **Infraestrutura:** configuração, publicação e integrações externas.
 
 ## Mapa da documentação
-
-Registro histórico de setembro de 2026 em [Auditoria do ambiente](13-revisao-ambiente-2026-09-23.md).
 
 | Documento | Conteúdo |
 |---|---|
@@ -44,9 +39,9 @@ Registro histórico de setembro de 2026 em [Auditoria do ambiente](13-revisao-am
 | [12 — Parâmetros da aplicação](12-parametros-aplicacao.md) | Configurações, identidade visual e prazos de sessão |
 | [15 — Organização da tela de pedido](15-organizacao-pedido-venda.md) | Componentes, hooks, regras de negócio e dependências preservadas na refatoração |
 | [16 — Acesso a dados por APIs](16-acesso-dados-apis.md) | Persistência e auditoria via ORDS |
-| [Demanda de contratos](17-demanda-contratos.md) | Carteira do representante, contratos, histórico e acordos |
+| [Demanda de contratos](17-demanda-contratos.md) | Carteira do representante, contratos, histórico, alertas e acordos |
 | [Login e sessão](17-login-e-sessao.md) | Autenticação NL, sessão entre abas e autorização |
-| [SQL dos prazos de sessão](sql/es_pars_conf_prazos_sessao.sql) | Cadastro dos parâmetros 50 e 51 no Oracle |
+| [18 — Consulta e histórico de cotações](18-consulta-e-historico-pedidos.md) | Listagem, versões, gravação e exclusão de cotações via ORDS |
 
 ## Fluxo executivo
 
@@ -61,7 +56,7 @@ flowchart LR
     F --> H[Completar observações, OC e endereço]
     G --> H
     H --> I{Saída desejada}
-    I -- Proposta --> J[PDF ou Excel por unidade]
+    I -- Proposta --> J[PDF, Excel ou Contrato PDF por unidade]
     I -- Pedido --> K[Validar margens e situação]
     K --> L[Gerar payload por unidade]
     L --> M[Express usa o sequencial da cotação e envia ao ERP]

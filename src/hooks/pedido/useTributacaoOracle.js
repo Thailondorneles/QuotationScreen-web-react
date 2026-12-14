@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { buscarPrecoPorSobraOracle, validarTributacaoErp } from '../../domain/pedido/tributacaoOracle';
 import { consultarTributacaoOracle } from '../../services/tributacaoOracle';
 import { mapComConcorrencia } from '../../utils/mapComConcorrencia';
@@ -19,6 +19,12 @@ export function useTributacaoOracle({ payload, idRota, carregandoDados, carregar
     const resultado = respostaAtual?.resultado;
     const regras = resposta?.contexto === contexto ? resposta.resultado?.regras : null;
     const status = respostaAtual?.erro ? 'erro' : resultado ? 'calculado' : chave ? 'calculando' : 'aguardando';
+    // Último resultado do mesmo cliente/operação/condição, só para exibição enquanto o novo cálculo não chega.
+    const respostaAnterior = status === 'calculando' && resposta?.contexto === contexto && resposta.resultado ? resposta : null;
+    const anterior = useMemo(() => respostaAnterior && {
+        resultado: respostaAnterior.resultado,
+        entradas: new Map(JSON.parse(respostaAnterior.json).itens.map(linha => [linha.seq, JSON.stringify(linha)]))
+    }, [respostaAnterior]);
 
     useLayoutEffect(() => {
         atual.current = { chave, resultado, payload, status };
@@ -43,7 +49,7 @@ export function useTributacaoOracle({ payload, idRota, carregandoDados, carregar
                 resultado.regras = new Map(linhas.map((item, indice) => [
                     item.seq, { item, lista: listas[indice].value }
                 ]));
-                setResposta({ chave, contexto, resultado });
+                setResposta({ chave, contexto, json, resultado });
             } catch (erro) {
                 if (!controller.signal.aborted && atual.current.chave === chave) {
                     setResposta(anterior => ({
@@ -114,6 +120,9 @@ export function useTributacaoOracle({ payload, idRota, carregandoDados, carregar
 
     return {
         resultado,
+        // Valores anteriores de uma linha cujas entradas não mudaram. Nunca usar para validar ou enviar.
+        valoresAnteriores: entrada => anterior && entrada && anterior.entradas.get(entrada.seq) === JSON.stringify(entrada)
+            ? anterior.resultado.itens.get(entrada.seq) : undefined,
         regras: regras ?? (resposta?.contexto === contexto ? resposta?.regrasAnteriores : null),
         status,
         erro: respostaAtual?.erro,
@@ -124,6 +133,8 @@ export function useTributacaoOracle({ payload, idRota, carregandoDados, carregar
             setRevisao(valor => valor + 1);
         },
         exigirAtual,
+        // Entradas do cálculo atual; o backend refaz o cálculo com elas antes de enviar ao ERP.
+        payloadAtual: () => atual.current.payload,
         simularPrecoPorSobra
     };
 }

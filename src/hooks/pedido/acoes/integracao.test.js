@@ -14,6 +14,7 @@ function preparar(variacoes = {}) {
         obterSobraUnidade: () => 30,
         modalidadeIntegracao: 1,
         exigirTributacaoAtual: jest.fn(() => 'cotacao-atual'),
+        obterPayloadTributacao: () => ({ codCliente: 1975, itens: [] }),
         getPercentualMinimoSobraPorClassificacao: () => null,
         validarPedidoErp: () => null,
         setModalErro: jest.fn(),
@@ -50,7 +51,10 @@ test('envia a cotação somente após conferir o cálculo antes e depois da pers
     const { deps, acoes } = preparar();
     await acoes.finalizarPedidoErp([201]);
     expect(deps.exigirTributacaoAtual).toHaveBeenCalledWith([201], 'cotacao-atual');
-    expect(enviarPedidoErp).toHaveBeenCalledWith({ numSeqPedido: 1975, pePedidos: { codUnidade: 201, codSituacao: 6 } });
+    // O backend refaz o cálculo com as mesmas entradas que a tela conferiu.
+    expect(enviarPedidoErp).toHaveBeenCalledWith({
+        numSeqPedido: 1975, pePedidos: { codUnidade: 201, codSituacao: 6 }, tributacao: { codCliente: 1975, itens: [] }
+    });
     expect(deps.setModalSucesso).toHaveBeenCalled();
 });
 

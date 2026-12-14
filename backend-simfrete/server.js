@@ -12,6 +12,7 @@ const { criarConsultaCarteira } = require('./services/carteira');
 const { criarAcessoConfiguracoes, interpretarPerfis, parametrosDeAplicacao, ID_PERFIS_CONFIGURACOES } =
   require('./services/acessoConfiguracoes');
 const { criarHandlerTributacaoOracle } = require('./services/tributacaoOracle');
+const { criarPreparacaoPedidoErp, ErroPedidoErp } = require('./services/pedidoErp');
 
 dotenv.config({ path: path.join(__dirname, '.env'), quiet: true });
 
@@ -76,6 +77,9 @@ async function consultarPerfil(codigoPessoa) {
 
 const prazosSessao = criarPrazosSessao(unimedApi);
 const acessoConfiguracoes = criarAcessoConfiguracoes(unimedApi, consultarPerfil);
+const { prepararPedidoErp } = criarPreparacaoPedidoErp({
+  api: unimedApi, listarParametros: acessoConfiguracoes.listarParametros
+});
 const sessao = criarSessao({
   consultarPerfil,
   carregarPrazos: prazosSessao.carregar,
@@ -362,6 +366,8 @@ app.post('/api/cotacao', async (req, res) => {
 app.post('/api/pedidos/enviar-erp', async (req, res) => {
   let etapa = 'inicio';
   let payloadErp;
+  // Identifica no NL e no log quem está na sessão, nunca o valor vindo do navegador.
+  const usuario = String(res.locals.usuario.codigoPessoa);
   const numSeqPedido = Number(req.body.numSeqPedido);
   if (!Number.isSafeInteger(numSeqPedido) || numSeqPedido <= 0) {
     return res.status(400).json({ erro: 'Salve a cotacao e informe numSeqPedido antes de integrar.' });
@@ -372,6 +378,8 @@ app.post('/api/pedidos/enviar-erp', async (req, res) => {
   const chaveIntegracao = `${numSeqPedido}:${unidade}`;
   if (integracoesEmAndamento.has(chaveIntegracao)) return res.status(409).json({ erro: 'Envio desta unidade em andamento.' });
   integracoesEmAndamento.add(chaveIntegracao);
+  let telaDesistiu = false;
+  res.once('close', () => { if (!res.writableFinished) telaDesistiu = true; });
 
   try {
     etapa = 'consultar_cotacao';
@@ -389,18 +397,18 @@ app.post('/api/pedidos/enviar-erp', async (req, res) => {
       return res.json({ sucesso: true, numSeq: numSeqPedido, jaIntegrado: true, numeroPedido: numeroExistente });
     }
 
+    // Situação, portador e posição são definidos aqui; preços e itens são conferidos com o Oracle.
+    etapa = 'validar_cotacao';
+    const { pedido, codSituacao } = await prepararPedidoErp({ corpo: req.body, unidade, cabecalhoSalvo: atual });
+
     etapa = 'montar_payload_erp';
     payloadErp = {
-      ...req.body,
+      ...pedido,
+      usuario,
       pePedidos: {
-        ...req.body.pePedidos,
-        numPedido: '-1',
-        codCompl: 0,
-        ...(req.body.pePedidos?.peEndEntrega && {
-          peEndEntrega: { ...req.body.pePedidos.peEndEntrega, codCompl: 0 }
-        }),
+        ...pedido.pePedidos,
         peObservacoes: [
-          ...(req.body.pePedidos?.peObservacoes || [])
+          ...(pedido.pePedidos.peObservacoes || [])
             .filter(obs => Number(obs.numSeq) !== 99),
           {
             txtObs: String(numSeqPedido),
@@ -414,21 +422,31 @@ app.post('/api/pedidos/enviar-erp', async (req, res) => {
         ]
       }
     };
-    delete payloadErp.numSeqPedido;
 
+    // Sem a tela aguardando, o número do pedido não seria registrado na cotação: não envia.
+    if (telaDesistiu) {
+      console.warn('[enviar-erp]', { numSeq: numSeqPedido, unidade, etapa, motivo: 'conexão encerrada antes do envio ao NL' });
+      return;
+    }
     etapa = 'post_erp';
     const response = await erpApi.post(erpPedidosUrl, payloadErp);
     const logRegistrado = await registrarIntegracaoLog(unimedApi, {
-      numSeq: numSeqPedido, status: 'INTEGRADO', payload: payloadErp, respostaErp: response.data
+      numSeq: numSeqPedido, status: 'INTEGRADO', payload: payloadErp, usuario, respostaErp: response.data
     });
-    res.json({ sucesso: true, numSeq: numSeqPedido, retornoErp: response.data, unidadesIntegradas: [unidade], logRegistrado });
+    res.json({
+      sucesso: true, numSeq: numSeqPedido, retornoErp: response.data, unidadesIntegradas: [unidade], codSituacao, logRegistrado
+    });
   } catch (err) {
+    if (err instanceof ErroPedidoErp) {
+      console.warn('[enviar-erp]', { numSeq: numSeqPedido, unidade, etapa, status: err.status, motivo: err.message });
+      return res.status(err.status).json({ sucesso: false, numSeq: numSeqPedido, erro: err.message, etapa });
+    }
     const erro = err?.response?.data || err.message;
     const statusErro = err?.response?.status || 500;
 
     if (etapa === 'post_erp') {
       await registrarIntegracaoLog(unimedApi, {
-        numSeq: numSeqPedido, status: 'ERRO', payload: payloadErp,
+        numSeq: numSeqPedido, status: 'ERRO', payload: payloadErp, usuario,
         respostaErp: err.response?.data ?? null, erro
       });
     }
@@ -450,7 +468,8 @@ app.post('/api/pedidos/enviar-erp', async (req, res) => {
   }
 });
 
-const server = app.listen(port, host, () => {
+const server = app.listen(port, host, (erro) => {
+  if (erro) return; // tratado em server.on('error')
   console.info(`[backend] HTTP ativo em ${host}:${server.address().port}.`);
 });
 

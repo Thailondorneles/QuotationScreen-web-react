@@ -40,7 +40,7 @@ function criarAcessoConfiguracoes(api, consultarPerfil) {
     };
   }
 
-  return { consultar };
+  return { consultar, listarParametros };
 }
 
 function parametrosDeAplicacao(items) {

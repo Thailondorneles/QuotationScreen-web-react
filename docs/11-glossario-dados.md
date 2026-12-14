@@ -253,11 +253,12 @@ Objeto interno `impostos`:
 |---|---|---|
 | `codEmp` | constante | string `"01"` |
 | `codMaquina` | constante | número `1` |
-| `usuario` | query string | string opcional |
+| `usuario` | código da pessoa da sessão, preenchido pelo backend | string |
 | `pePedidos.codUnidade` | grupo selecionado | número 201/203 |
 | `pePedidos.numPedido` | fixo -1; número definitivo gerado pelo ERP | string |
 | `pePedidos.numSeqConf` | modalidade | número 2/7 |
-| `pePedidos.codSituacao` | margem + modalidade | número 6/32/70 |
+| `pePedidos.codSituacao` | margem do Oracle + modalidade, calculada pelo backend | número 6/32/70 |
+| `pePedidos.codPortador`, `pePedidos.codPosicao` | `DefinePortador`, consultado pelo backend | string |
 | `desNumOcCliente` | `ordemCompra` | string |
 | `dtaEmissao`, `dtaDigitacao` | data local | `dd/MM/yyyy` |
 | `codCondPgto` | `CondPgto.cod_cond_pgto` | string |

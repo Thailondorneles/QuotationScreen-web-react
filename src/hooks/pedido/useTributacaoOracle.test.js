@@ -153,3 +153,26 @@ test('reaproveita a sobra já confirmada quando o percentual digitado coincide c
     });
     expect(consultarTributacaoOracle).toHaveBeenCalledTimes(1);
 });
+
+test('durante o recálculo expõe os valores anteriores só das linhas sem alteração e nunca para validar', async () => {
+    consultarTributacaoOracle.mockImplementation(async entrada => resposta(entrada));
+    const inicial = montar(50, 23.9);
+    act(() => root.render(<Componente payload={inicial} />));
+    await esperar();
+    expect(estado.status).toBe('calculado');
+    expect(estado.valoresAnteriores(inicial.itens[0])).toBeUndefined();
+
+    consultarTributacaoOracle.mockImplementation(() => new Promise(() => {}));
+    const alterado = { ...montar(50, 23.9), codCliente: 1975 };
+    alterado.itens = [...inicial.itens, { ...inicial.itens[0], seq: 2, precoUnitarioNegociado: 30 }];
+    act(() => root.render(<Componente payload={alterado} />));
+    expect(estado.status).toBe('calculando');
+    expect(estado.valoresAnteriores(alterado.itens[0])).toMatchObject({ seq: 1, precoUnitarioNegociado: 23.9 });
+    expect(estado.valoresAnteriores(alterado.itens[1])).toBeUndefined();
+    expect(estado.valoresAnteriores({ ...alterado.itens[0], quantidade: 10 })).toBeUndefined();
+    expect(estado.resultado).toBeUndefined();
+    expect(() => estado.exigirAtual([201])).toThrow('Aguarde');
+
+    act(() => root.render(<Componente payload={{ ...alterado, codCliente: 2000 }} />));
+    expect(estado.valoresAnteriores(alterado.itens[0])).toBeUndefined();
+});

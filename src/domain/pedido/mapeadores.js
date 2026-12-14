@@ -29,7 +29,6 @@ export function criarMapeadoresPedido({
     clienteDetalhado,
     cliente,
     representante,
-    getUsuarioIntegracao,
     validarPedidoErp,
     itensPedido,
     freteSelecionado,
@@ -158,10 +157,10 @@ export function criarMapeadoresPedido({
             pePedidos.peEndEntrega = peEndEntrega;
         }
 
+        // O backend preenche "usuario" com o código da pessoa da sessão.
         return limparCamposVazios({
             codEmp: '01',
             codMaquina: 1,
-            usuario: getUsuarioIntegracao() || null,
             pePedidos
         });
     }

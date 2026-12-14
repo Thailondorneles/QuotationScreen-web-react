@@ -216,17 +216,34 @@ O proxy encaminha GETs e aceita operações de gravação explícitas para parâ
 
 ## 8. Integração ERP
 
-1. O React envia um POST /api/pedidos/enviar-erp por unidade com o sequencial da cotação salva em numSeqPedido.
+1. O React envia um POST /api/pedidos/enviar-erp por unidade com o sequencial da cotação salva em numSeqPedido, o pedido da unidade em pePedidos e, em `tributacao`, as mesmas entradas do `calcularTributacao` que a tela acabou de conferir.
 2. O Express consulta `GET EsPePedidos` com o cabeçalho `id` para verificar a versão atual e se a unidade já tem número de pedido confirmado.
-3. Para uma unidade ainda não integrada, o Express fixa numPedido como "-1" e codCompl como 0. A observação 99 recebe o sequencial da cotação.
-4. O Express envia o pedido a ERP_PEDIDOS_URL com x-nl-token e x-nl-aplicacao. Para cada envio ao ERP, tenta registrar INTEGRADO ou ERRO via EsPePedidosIntegracaoLog. A confirmação do registro de auditoria em caso de sucesso vem em logRegistrado.
+3. Para uma unidade ainda não integrada, o Express confere o pedido (etapa `validar_cotacao`) sem confiar nos valores decididos pelo navegador:
+   - refaz o `POST calcularTributacao` com as entradas recebidas. As duas unidades enviadas juntas compartilham a mesma consulta;
+   - exige que cliente, operação e condição sejam os mesmos no cálculo, no pedido e na versão salva, e que cada linha de `peItens` (item, lista, quantidade, preço e custo) e o `vlrFrete` sejam iguais ao resultado do Oracle;
+   - repete as regras de preço da tela: promoção abaixo do preço mínimo ou contrato com preço alterado bloqueiam o envio;
+   - consulta `itensClassificacao`, `listaPreco` e os parâmetros `SOBRA_*` para definir a situação 6, 32 ou 70 com a mesma regra da tela. A situação calculada no backend prevalece;
+   - consulta `DefinePortador/{unidade}/{operação}/{condição}/{cliente}` para definir portador e posição;
+   - monta o pedido só com os campos do contrato, descartando os demais, e fixa as constantes (`numPedido` "-1", `codCompl` 0, `codReserva` 7 etc.). A observação 99 recebe o sequencial da cotação.
+4. O Express envia o pedido a ERP_PEDIDOS_URL com x-nl-token e x-nl-aplicacao. Se a tela encerrou a conexão durante a conferência, o pedido não é enviado. Para cada envio ao ERP, tenta registrar INTEGRADO ou ERRO via EsPePedidosIntegracaoLog. A confirmação do registro de auditoria em caso de sucesso vem em logRegistrado, e a situação usada vem em codSituacao.
 5. O React concilia o número e complemento via ConsultaPedidosSeq/:id e registra a integração da cotação via EsPePedidos/integracao. Resultados parciais são apresentados por unidade.
 
-A auditoria guarda payload, retorno e erro serializados. O campo usuario desse registro é enviado como nulo. Uma falha no registro da auditoria não repete um envio que o Express já fez. [Acesso a dados por APIs](16-acesso-dados-apis.md)
+O cálculo usa o custo médio (`custoUnitarioMedio`) e o custo do frete (`freteCustoRateado`) informados pela tela. Se o PL/SQL do `calcularTributacao` usar esses valores sem buscar o custo no Oracle, a sobra ainda depende deles. Fechar esse ponto exige mudança no handler do APEX.
+
+A auditoria guarda payload, retorno e erro serializados. O campo usuario desse registro recebe o código da pessoa da sessão, o mesmo enviado ao NL. Uma falha no registro da auditoria não repete um envio que o Express já fez. [Acesso a dados por APIs](16-acesso-dados-apis.md)
 
 ## 9. Erros da integração
 
-A resposta de erro pode incluir sucesso: false, numSeq, erro, etapa e detalhe. As etapas atuais são inicio, consultar_cotacao, montar_payload_erp e post_erp. O status 409 pode indicar cotação ainda não salva, envio em andamento ou número registrado em formato inválido. Reconcilie o pedido no ERP antes de reenviar uma tentativa cujo resultado não foi confirmado.
+A resposta de erro pode incluir sucesso: false, numSeq, erro, etapa e detalhe. As etapas atuais são inicio, consultar_cotacao, validar_cotacao, montar_payload_erp e post_erp. O status 409 pode indicar cotação ainda não salva, envio em andamento ou número registrado em formato inválido.
+
+Na etapa validar_cotacao, `erro` traz o motivo e o pedido não chega ao NL:
+
+| Status | Motivo |
+|---:|---|
+| 400 | Tela sem o cálculo (versão antiga do frontend: atualizar com F5) ou campos em formato inválido |
+| 409 | Valores diferentes do cálculo do Oracle ou da versão salva, tributação pendente, preço promocional abaixo do mínimo ou contrato com preço alterado |
+| 422 | O Oracle rejeitou o cálculo |
+| 502/504 | Falha ou tempo esgotado no Oracle, `listaPreco`, `itensClassificacao`, `parsConf` ou `DefinePortador` | Reconcilie o pedido no ERP antes de reenviar uma tentativa cujo resultado não foi confirmado.
 
 ## 10. Health check
 
@@ -248,7 +265,9 @@ O health check confirma apenas que o processo HTTP responde; não valida ORDS, O
 |---|---:|
 | ORDS no backend | 20 s |
 | SimFrete externo | 20 s |
-| Pedido frontend → backend | 30 s |
+| Pedido frontend → backend | 120 s |
+| Nginx em `/api/pedidos/enviar-erp` | 130 s |
+| Cálculo Oracle na conferência do envio | 55 s |
 | ERP no backend | 30 s |
 
 ## 12. Pontos de atenção
@@ -262,6 +281,6 @@ O health check confirma apenas que o processo HTTP responde; não valida ORDS, O
 7. O POST ao ERP e o registro de auditoria via ORDS são operações independentes. A resposta logRegistrado acompanha o resultado do envio.
 8. O frontend envia as unidades em paralelo. Uma falha geral não significa necessariamente que nenhuma unidade foi integrada; antes de repetir, consultar a tabela de controle e o ERP.
 9. Não existe atualmente chave de idempotência ou reconciliação automática. Uma repetição sem conferência pode duplicar o pedido.
-10. O endpoint de pedido aceita o corpo montado pelo navegador sem validação formal de schema e o usuário de auditoria vem da URL; autenticação, autorização e validação devem ser tratadas como melhorias prioritárias.
+10. O endpoint de pedido aceita o corpo montado pelo navegador sem validação formal de schema. O usuário enviado ao NL e à auditoria vem da sessão, mas autorização por perfil e validação do corpo continuam como melhorias prioritárias.
 11. Caches de alguns dados auxiliares não possuem TTL e podem armazenar inclusive um fallback vazio após falha, impedindo nova tentativa até a tela ser desmontada.
 12. Alterar a condição de pagamento não aciona o mesmo recálculo de preço/imposto executado ao alterar a operação.

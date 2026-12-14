@@ -137,6 +137,7 @@ function FormularioPedidoVenda() {
                 menuSelecaoItensOpen={pedido.menuSelecaoItensOpen}
                 selecionarItensPorUnidade={pedido.selecionarItensPorUnidade}
                 calcularValoresItem={pedido.calcularValoresItem}
+                valoresExibicaoItem={pedido.valoresExibicaoItem}
                 handleCheckboxChange={pedido.handleCheckboxChange}
                 handleQuantidadeChange={pedido.handleQuantidadeChange}
                 validarMultiplo={pedido.validarMultiplo}

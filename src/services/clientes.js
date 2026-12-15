@@ -89,8 +89,3 @@ export function agruparUltimasComprasPorItem(items) {
         ])
     );
 }
-
-export function obterUltimaCompraItem(ultimasComprasMap, codItem) {
-    const compras = ultimasComprasMap[codItem];
-    return Array.isArray(compras) && compras.length > 0 ? compras[0] : null;
-}

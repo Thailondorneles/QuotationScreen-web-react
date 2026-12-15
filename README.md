@@ -32,10 +32,10 @@ Arquivo `backend-simfrete/.env` (nunca vai para o Git):
 
 | Variável | Para que serve |
 |---|---|
-| `PORT` / `HOST` | Porta e endereço do servidor (padrão `3001` e `0.0.0.0`) |
+| `PORT` | Porta do servidor (padrão `3001`) |
 | `UNIMED_API_BASE_URL` | Base do módulo ORDS, por exemplo `https://<host>/ords/nl/unimed/` |
 | `AUTH_APP_ORIGIN` | Endereço que o usuário abre no navegador, sem barra no final. Com `https`, o cookie da sessão passa a ser seguro |
-| `AUTH_ORDS_BASE_URL` / `AUTH_ORDS_AUTHORIZATION` | Base e cabeçalho do login, quando forem diferentes do ORDS principal |
+| `AUTH_ORDS_BASE_URL` | Base do login, quando for diferente do ORDS principal |
 | `SIMFRETE_USER` / `SIMFRETE_PASS` | Credenciais do SimFrete |
 | `ERP_PEDIDOS_URL` / `ERP_NL_TOKEN` / `ERP_NL_APLICACAO` | Endpoint e credenciais da integração de pedidos do NL |
 

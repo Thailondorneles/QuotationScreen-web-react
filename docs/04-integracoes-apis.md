@@ -1,8 +1,5 @@
 # 04 — Integrações e catálogo de APIs
 
-> **07/10/2026:** referencias a conexao direta, pool, SQL e log Oracle neste documento descrevem a implementacao anterior. O backend atual usa HTTP para dados e auditoria: consulte [Acesso a dados por APIs](16-acesso-dados-apis.md). Nao configure credenciais ou bibliotecas Oracle neste projeto.
-
-
 ## 1. Topologia
 
 Em produção, o navegador usa apenas o host do frontend:
@@ -14,14 +11,12 @@ sequenceDiagram
     participant BE as Express
     participant ORDS as API Unimed/ORDS
     participant SF as SimFrete
-    participant DB as Oracle
     participant ERP as ERP/NL
 
     UI->>NX: /api/*
     NX->>BE: proxy_pass backend:3001
     BE->>ORDS: GET cadastral/tributário
     BE->>SF: POST cotação com credenciais
-    BE->>DB: sequence e controle
     BE->>ERP: POST pedido com token/aplicação
 ```
 
@@ -45,7 +40,7 @@ Arquivos: `src/config/simFreteService.js` e `src/services/pedidosErp.js`.
 Base URL: REACT_APP_SIMFRETE_API_BASE_URL
 Produção padrão: /
 Cotação timeout: 20 s
-Pedido timeout: 30 s
+Pedido timeout: 120 s
 ```
 
 ## 3. Catálogo ORDS usado pelo frontend
@@ -71,9 +66,8 @@ Todos os caminhos abaixo são relativos a `REACT_APP_UNIMED_API_BASE_URL`.
 | Itens | `GET itensClassificacao/{codigosCSV}` | Segmento técnico para exibição e regra AC/MMT | Tela/ERP |
 | Itens | `GET itensLotes` | Lotes próximos do vencimento | LOV/tela |
 | Itens | `GET itensAcordos/{item}/{cliente}` | Acordos comerciais | LOV/tela |
-| Itens | `GET itensUltimaCompra/{item}/{cliente}` | Última compra específica | Tela |
 | Tributação | `POST calcularTributacao` | Preços e tributos por item, sobra e totais por unidade | LOV/tela/proposta/ERP |
-| Lista | `GET listaPreco/{lista}/{item}` | Promoção, contrato e base ST | Tela |
+| Lista | `GET listaPreco/{lista}/{item}` | Promoção e contrato | Tela |
 | CEP | `GET ceps` | LOV | `LovCep` |
 | CEP | `GET ceps/{filtro}` | Busca por CEP | Tela |
 | Cidade | `GET cidades` | LOV | `LovCidades` |
@@ -129,7 +123,6 @@ Outros serviços normalmente esperam o envelope ORDS:
 | Páginas de LOV | componente, filtro, offset e limite | 5 min | Suporte do hook `useLovPagination`; inativo atualmente porque as LOVs não fornecem `cacheKey` |
 | Lista de preço | lista e item | sessão da tela | `useRef(Map)` |
 | Acordos | cliente e item | sessão/módulo | Promessa e resultado |
-| Última compra | cliente e item | sessão da tela | Promessa e resultado |
 
 ### Proteção contra corrida
 
@@ -212,7 +205,7 @@ Cada transportadora é convertida para:
 
 O Express exige sessão em /api/unimed, /api/cotacao e /api/pedidos/enviar-erp. A rota GET /api/unimed/ambiente é pública e retorna apenas a cor do ambiente. O frontend confirma o cookie com GET /api/auth/sessao. Consulte [Login e sessão](17-login-e-sessao.md) para os contratos de login, validação e saída.
 
-O proxy encaminha GETs e aceita operações de gravação explícitas para parâmetros, cotação, itens, observações, endereço e integração. A exclusão usa `DELETE EsPePedidos` com o cabeçalho `id`. As rotas de carteira validam o representante da sessão. O cliente HTTP de dados do ORDS tem timeout de 20 segundos. [Contrato dos pedidos](18-consulta-e-historico-pedidos.md)
+O proxy encaminha GETs e aceita operações de gravação explícitas para parâmetros, cotação, itens, observações, endereço e integração. A exclusão chega ao Express como `DELETE` e segue ao ORDS como `POST EsPePedidos` com o cabeçalho `id`, porque é o handler POST desse recurso que exclui o pedido. As rotas de carteira validam o representante da sessão. O cliente HTTP de dados do ORDS tem timeout de 20 segundos. [Contrato dos pedidos](18-consulta-e-historico-pedidos.md)
 
 ## 8. Integração ERP
 
@@ -243,7 +236,9 @@ Na etapa validar_cotacao, `erro` traz o motivo e o pedido não chega ao NL:
 | 400 | Tela sem o cálculo (versão antiga do frontend: atualizar com F5) ou campos em formato inválido |
 | 409 | Valores diferentes do cálculo do Oracle ou da versão salva, tributação pendente, preço promocional abaixo do mínimo ou contrato com preço alterado |
 | 422 | O Oracle rejeitou o cálculo |
-| 502/504 | Falha ou tempo esgotado no Oracle, `listaPreco`, `itensClassificacao`, `parsConf` ou `DefinePortador` | Reconcilie o pedido no ERP antes de reenviar uma tentativa cujo resultado não foi confirmado.
+| 502/504 | Falha ou tempo esgotado no Oracle, `listaPreco`, `itensClassificacao`, `parsConf` ou `DefinePortador` |
+
+Reconcilie o pedido no ERP antes de reenviar uma tentativa cujo resultado não foi confirmado.
 
 ## 10. Health check
 
@@ -275,12 +270,11 @@ O health check confirma apenas que o processo HTTP responde; não valida ORDS, O
 1. O proxy não guarda respostas das consultas comerciais. O navegador mantém caches de consulta e o Express compartilha validações de sessão simultâneas e mantém um cache curto dos prazos de sessão.
 2. Falhas de algumas consultas auxiliares retornam valores vazios para não bloquear a experiência.
 3. O health check não mede dependências.
-4. O backend exige todas as credenciais e Oracle já na inicialização, mesmo que o usuário queira apenas consultar dados.
+4. O backend exige todas as credenciais já na inicialização, mesmo que o usuário queira apenas consultar dados.
 5. O frontend usa a mesma origem para suas chamadas ao backend.
 6. Logs podem conter detalhes do retorno externo; revisar política de dados sensíveis.
 7. O POST ao ERP e o registro de auditoria via ORDS são operações independentes. A resposta logRegistrado acompanha o resultado do envio.
 8. O frontend envia as unidades em paralelo. Uma falha geral não significa necessariamente que nenhuma unidade foi integrada; antes de repetir, consultar a tabela de controle e o ERP.
 9. Não existe atualmente chave de idempotência ou reconciliação automática. Uma repetição sem conferência pode duplicar o pedido.
-10. O endpoint de pedido aceita o corpo montado pelo navegador sem validação formal de schema. O usuário enviado ao NL e à auditoria vem da sessão, mas autorização por perfil e validação do corpo continuam como melhorias prioritárias.
+10. O backend confere itens, preços, frete e situação contra o Oracle e a versão salva, e descarta campos fora do contrato do pedido. Datas, ordem de compra, representante, triangulação, endereço e observações continuam vindo da tela, e não há autorização por perfil.
 11. Caches de alguns dados auxiliares não possuem TTL e podem armazenar inclusive um fallback vazio após falha, impedindo nova tentativa até a tela ser desmontada.
-12. Alterar a condição de pagamento não aciona o mesmo recálculo de preço/imposto executado ao alterar a operação.

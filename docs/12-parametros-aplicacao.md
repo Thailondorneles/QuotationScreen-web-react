@@ -17,7 +17,7 @@ O serviço tem timeout de 10 segundos. Em falha usa os padrões de `src/config/p
 - Sobras: `SOBRA_MINIMA_MMT_ITEM`, `SOBRA_MINIMA_AC_ITEM`, `SOBRA_MINIMA_TOTAL_AC`, `SOBRA_MINIMA_TOTAL_GERAL`, `SOBRA_CLASSES_MMT`, `SOBRA_CLASSES_AC`.
 - Histórico: `CLIENTE_COMPRA_RECENTE_DIAS`, `HISTORICO_COMPRAS_POR_ITEM`.
 - Interface com `AMBIENTE_COR_PRINCIPAL`. Login e cabeçalho usam o logo da Unimed incluído no projeto. A sequência 40 (`AMBIENTE_LOGO`) ficou sem efeito nesta aplicação.
-- Sessão com `SESSAO_INATIVIDADE_MINUTOS` (50, padrão 30) e `SESSAO_LIMITE_ABSOLUTO_MINUTOS` (51, padrão 480). Os valores são inteiros positivos, e o limite absoluto deve ser igual ou superior à inatividade. [SQL de cadastro](sql/es_pars_conf_prazos_sessao.sql)
+- Sessão com `SESSAO_INATIVIDADE_MINUTOS` (50, padrão 30) e `SESSAO_LIMITE_ABSOLUTO_MINUTOS` (51, padrão 480). Os valores são inteiros positivos, e o limite absoluto deve ser igual ou superior à inatividade.
 
 Percentuais aceitam 0 a 100. Dias são inteiros de 0 a 36500. Histórico aceita 1 a 100 compras por item. Classes são listas separadas por vírgula; grupos sobrepostos voltam aos padrões. O total AC é identificado pelas classes dos itens, não pela igualdade entre percentuais.
 

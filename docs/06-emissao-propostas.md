@@ -1,8 +1,5 @@
 # 06 — Emissão de propostas
 
-> **07/10/2026:** referencias a conexao direta, pool, SQL e log Oracle neste documento descrevem a implementacao anterior. O backend atual usa HTTP para dados e auditoria: consulte [Acesso a dados por APIs](16-acesso-dados-apis.md). Nao configure credenciais ou bibliotecas Oracle neste projeto.
-
-
 ## 1. Objetivo
 
 Este documento descreve a emissão de propostas comerciais em PDF e Excel pelo simulador de pedido de venda. O foco é o comportamento efetivamente implementado: dados utilizados, validações, separação por unidade, arquitetura dos serviços, geração dos arquivos, download, tratamento de falhas e pontos de manutenção.
@@ -16,13 +13,14 @@ A proposta é uma saída comercial da simulação. Ela não envia dados ao ERP, 
 Ao selecionar **Emitir proposta**, o usuário escolhe um dos formatos:
 
 - **PDF:** documento em A4 paisagem, destinado à apresentação comercial;
-- **Excel:** planilha editável, com cabeçalho, itens, valores e totais.
+- **Excel:** planilha editável, com cabeçalho, itens, valores e totais;
+- **Contrato PDF:** proposta no modelo de contrato, em A4 retrato, com total mensal e estimativa para seis meses.
 
 As regras gerais são:
 
 1. somente itens marcados na tela entram na proposta;
 2. cada unidade gera um arquivo independente;
-3. o frete só aparece se houver uma cotação selecionada para a unidade;
+3. o frete aparece quando há transportadora selecionada para a unidade ou cobrança na NF; o valor do frete só aparece e só entra no total em **Cobrar na NF**;
 4. a validade usa `PROPOSTA_VALIDADE_DIAS`, com padrão de 15 dias a partir da emissão;
 5. a proposta é baixada, sem armazenamento no backend;
 6. sobra, modalidade de integração e operação não são apresentadas ao cliente.
@@ -68,9 +66,9 @@ flowchart TD
 
 ### 3.1 Abertura
 
-O botão está no rodapé da tela, ao lado de **Enviar pedido ao ERP**. Sua ação é `abrirEmissaoProposta`, em `src/views/PedidoVenda.js`.
+O botão está no rodapé da tela, ao lado de **Enviar pedido ao ERP**. Sua ação é `abrirEmissaoProposta`, em `src/hooks/pedido/acoes/proposta.js`.
 
-Antes de abrir o seletor de formato, a tela chama `validarDadosProposta`. Se houver erro, o modal de formato não é aberto.
+Antes de abrir o seletor de formato, a tela exige o cálculo Oracle da cotação atual, confere a data da carga, quando informada, e chama `validarDadosProposta`. Se houver erro, o modal de formato não é aberto.
 
 ### 3.2 Seleção do formato
 
@@ -78,6 +76,7 @@ Antes de abrir o seletor de formato, a tela chama `validarDadosProposta`. Se hou
 
 - PDF — documento pronto para apresentação;
 - Excel — planilha editável com itens e totais;
+- Contrato PDF — proposta no modelo de contrato;
 - Cancelar.
 
 Durante a geração:
@@ -100,7 +99,7 @@ Em caso de falha:
 
 ## 4. Validações anteriores à emissão
 
-As validações atuais estão em `validarDadosProposta`, no arquivo `src/services/proposta/propostaDataService.js`.
+As validações de dados estão em `validarDadosProposta`, no arquivo `src/services/proposta/propostaDataService.js`. Antes delas, `abrirEmissaoProposta` exige o cálculo Oracle da cotação atual e uma data da carga válida (`dd/mm/aaaa`), quando informada.
 
 | Validação | Mensagem atual |
 |---|---|
@@ -130,18 +129,20 @@ Isso permite emitir uma proposta sem frete ou endereço, mas também permite que
 ## 5. Arquitetura da funcionalidade
 
 ```text
-PedidoVenda.js
+hooks/pedido/acoes/proposta.js
 ├── validarDadosProposta(...)
 ├── ModalEmitirProposta
-├── obterDadosPropostaTela()
-├── consulta complementar do cliente
+├── obterDadosPropostaTela()          (domain/pedido/mapeadores.js)
+├── obterClienteParaProposta(...)     (consulta complementar do cliente)
 ├── criarPropostasPorUnidade(...)
 └── exportarPropostas(...)
     ├── propostaPdfService.js
     │   ├── propostaAssetsService.js
     │   └── propostaDownloadService.js
-    └── propostaExcelService.js
-        ├── propostaAssetsService.js
+    ├── propostaExcelService.js
+    │   ├── propostaAssetsService.js
+    │   └── propostaDownloadService.js
+    └── contratoPdfService.js
         └── propostaDownloadService.js
 ```
 
@@ -149,12 +150,14 @@ PedidoVenda.js
 
 | Arquivo | Responsabilidade |
 |---|---|
-| `src/views/PedidoVenda.js` | Captura o estado da tela, abre o modal, consulta o contato do cliente e coordena a emissão |
+| `src/hooks/pedido/acoes/proposta.js` | Valida a tela, abre o modal, consulta o contato do cliente e coordena a emissão |
+| `src/domain/pedido/mapeadores.js` | `obterDadosPropostaTela`: captura os dados da tela |
 | `src/components/ModalEmitirProposta.js` | Permite escolher PDF ou Excel e apresenta o estado de geração |
 | `src/services/proposta/propostaDataService.js` | Valida os dados, normaliza valores, separa unidades e cria o modelo comum |
 | `src/services/proposta/propostaService.js` | Carrega o gerador escolhido e processa as propostas em sequência |
 | `src/services/proposta/propostaPdfService.js` | Constrói o PDF com jsPDF e AutoTable |
 | `src/services/proposta/propostaExcelService.js` | Constrói a planilha com ExcelJS |
+| `src/services/proposta/contratoPdfService.js` | Constrói o Contrato PDF sobre as páginas de `src/imagens/contrato` |
 | `src/services/proposta/propostaAssetsService.js` | Carrega e converte o logotipo para Data URL |
 | `src/services/proposta/propostaDownloadService.js` | Monta nomes seguros e inicia o download do Blob |
 | `src/config/propostaConfig.js` | Mantém dados institucionais, CNPJ das unidades e validade |
@@ -162,7 +165,7 @@ PedidoVenda.js
 
 ### 5.2 Princípio de manutenção
 
-PDF e Excel não leem diretamente o estado de `PedidoVenda`. Ambos recebem o mesmo modelo criado por `propostaDataService`.
+PDF, Excel e Contrato PDF não leem diretamente o estado da tela. Todos recebem o mesmo modelo criado por `propostaDataService`.
 
 Essa separação evita duplicar regras como:
 
@@ -178,7 +181,7 @@ Diferenças de layout permanecem isoladas nos geradores de cada formato.
 
 ## 6. Captura dos dados da tela
 
-`obterDadosPropostaTela`, em `PedidoVenda.js`, cria o objeto de entrada com:
+`obterDadosPropostaTela`, em `src/domain/pedido/mapeadores.js`, cria o objeto de entrada com:
 
 | Grupo | Origem na tela |
 |---|---|
@@ -191,6 +194,8 @@ Diferenças de layout permanecem isoladas nos geradores de cada formato.
 | Observações | `observacoes` |
 | Itens | `itensPedido` |
 | Frete por unidade | `freteSelecionado` |
+| Opção de frete | `opcaoFrete` (CIF ou Cobrar na NF) |
+| Cálculo Oracle | `tributacao` |
 | CEP | `codCepDigitado` |
 | UF | `codUfDigitado` |
 | Cidade | descrição de `cidade` |
@@ -211,7 +216,7 @@ Após a escolha do formato, a tela consulta:
 GET clientes/{cod_pessoa}
 ```
 
-A chamada usa `getClienteByFilter`, em `src/services/clientes.js`, e lê o primeiro item retornado por `response.data.items`.
+A chamada é feita por `obterClienteParaProposta`, em `src/services/clientes.js`. Ela usa `getClienteByFilter` e lê, em `response.data.items`, o item com o mesmo `cod_pessoa` do cliente selecionado. A cidade usa primeiro o cadastro de clientes já carregado em cache.
 
 O resultado é mesclado sobre o objeto básico do cliente antes da criação das propostas. O modelo reconhece as seguintes alternativas de nomes:
 
@@ -245,9 +250,9 @@ A função `criarPropostasPorUnidade` executa as seguintes etapas:
 5. ordena os códigos das unidades;
 6. cria um objeto de proposta para cada unidade;
 7. normaliza quantidade e valor unitário;
-8. calcula o total de cada item;
-9. soma os produtos;
-10. incorpora o frete selecionado da unidade, quando existente;
+8. usa como total de cada item o `valorVendaTotal` do cálculo Oracle;
+9. usa como total dos produtos o `valorVendaTotal` da unidade no cálculo Oracle;
+10. incorpora a transportadora selecionada e, em **Cobrar na NF**, o frete cobrado na nota;
 11. calcula o total final.
 
 ### 8.1 Estrutura conceitual
@@ -267,6 +272,10 @@ A função `criarPropostasPorUnidade` executa as seguintes etapas:
     cliente: {
         codigo,
         nome,
+        nomeFantasia,
+        contato,
+        uf,
+        cidade,
         cnpj,
         telefone,
         email
@@ -300,6 +309,8 @@ A função `criarPropostasPorUnidade` executa as seguintes etapas:
             descricao,
             principioAtivo,
             marca,
+            unidadeMedida,
+            referenciaFabricante,
             quantidade,
             valorUnitario,
             valorTotal
@@ -309,12 +320,16 @@ A função `criarPropostasPorUnidade` executa as seguintes etapas:
         cotado,
         transportadora,
         prazo,
-        valor
+        valor,
+        valorVisivel,
+        modalidade
     },
     totalProdutos,
     totalProposta
 }
 ```
+
+No formato Contrato PDF, cada proposta recebe também `numero`, com o sequencial da cotação salva.
 
 ### 8.2 Mapeamento do item
 
@@ -325,9 +340,11 @@ A função `criarPropostasPorUnidade` executa as seguintes etapas:
 | `descricao` | `descricao`, ou `des_item` |
 | `principioAtivo` | `principiosAtivos`, ou `principios_ativos` |
 | `marca` | `marca`, ou `cod_completo` |
+| `unidadeMedida` | `unidadeMedida` |
+| `referenciaFabricante` | `referenciaFabricante`, `ref_fabricante` ou `cod_referencia` |
 | `quantidade` | `quantidade` normalizada |
 | `valorUnitario` | `valorLista` normalizado |
-| `valorTotal` | quantidade multiplicada pelo valor unitário |
+| `valorTotal` | `valorVendaTotal` do item no cálculo Oracle |
 
 O valor comercial exportado é `valorLista`, isto é, o valor unitário negociado apresentado na grade.
 
@@ -344,7 +361,7 @@ O valor comercial exportado é `valorLista`, isto é, o valor unitário negociad
 
 Valor vazio, inválido, `NaN` ou infinito é convertido em zero.
 
-Não há arredondamento explícito no modelo antes da multiplicação. A apresentação aplica a formatação específica de cada arquivo.
+O modelo não arredonda os valores. A apresentação aplica a formatação específica de cada arquivo.
 
 ### 8.4 Observações
 
@@ -356,35 +373,35 @@ Somente observações com `pedido === true` são exportadas. São ignoradas obse
 
 ### 8.5 Frete
 
-O frete é obtido por unidade:
+O frete é montado por unidade a partir de `dados.freteSelecionado?.[unidade]`, da opção de frete (`opcaoFrete`) e do `freteCobradoNaNota` da unidade no cálculo Oracle.
 
-```js
-dados.freteSelecionado?.[unidade]
-```
+O modelo recebe `cotado: true` quando há transportadora selecionada ou quando, em **Cobrar na NF**, o frete cobrado é maior que zero. Nesse caso:
 
-Quando existe seleção, o modelo recebe:
+- `transportadora` e `prazo` vêm da cotação selecionada, quando existe;
+- `valor` é o frete cobrado na nota em **Cobrar na NF** e `null` em CIF;
+- `valorVisivel` indica se o valor aparece no arquivo, o que ocorre somente em **Cobrar na NF**;
+- `modalidade` é `COBRAR_NF` ou `CIF`.
 
-- `cotado: true`;
-- nome da transportadora;
-- prazo;
-- valor do frete.
-
-Sem seleção, recebe:
+Sem transportadora e sem cobrança, recebe:
 
 ```js
 {
     cotado: false,
     transportadora: '',
     prazo: null,
-    valor: 0
+    valor: null,
+    valorVisivel: false,
+    modalidade: dados.opcaoFrete || 'CIF'
 }
 ```
 
 O total final é calculado por:
 
 ```text
-totalProposta = totalProdutos + valorFrete
+totalProposta = totalProdutos + (Cobrar na NF ? freteCobradoNaNota : 0)
 ```
+
+Em CIF, o valor do frete não aparece e não entra no total.
 
 ## 9. Conteúdo comercial
 
@@ -408,13 +425,14 @@ totalProposta = totalProdutos + valorFrete
 | Data de carga | Sim | Sim | Texto conforme digitado na tela |
 | Itens selecionados | Sim | Sim | Separados por unidade |
 | Código, descrição, princípio ativo e marca | Sim | Sim | Dados comerciais do item |
-| Quantidade | Sim | Sim | Valor numérico normalizado |
-| Valor unitário | Sim | Sim | PDF em moeda; Excel com quatro casas |
-| Valor total | Sim | Sim | Duas casas na apresentação |
-| Total dos produtos | Sim | Sim | Soma dos itens da unidade |
-| Frete selecionado | Sim | Sim | Somente quando cotado/selecionado |
-| Transportadora e prazo | Sim | Sim | Somente com frete |
-| Total da proposta | Sim | Sim | Produtos mais frete |
+| Unidade de medida (UM) | Sim | Sim | Coluna própria |
+| Quantidade | Sim | Sim | Quatro casas |
+| Valor unitário | Sim | Sim | Quatro casas |
+| Valor total | Sim | Sim | `valorVendaTotal` do cálculo Oracle, com quatro casas |
+| Total dos produtos | Sim | Sim | Total da unidade no cálculo Oracle |
+| Valor do frete | Sim | Sim | Somente em Cobrar na NF |
+| Transportadora e prazo | Sim | Sim | Quando há transportadora selecionada |
+| Total da proposta | Sim | Sim | Produtos mais o frete cobrado na NF |
 | Observações de pedido | Sim | Sim | Somente as marcadas para pedido |
 
 ### 9.2 Informações excluídas
@@ -490,9 +508,10 @@ Colunas:
 3. descrição;
 4. princípio ativo;
 5. marca;
-6. quantidade;
-7. valor unitário;
-8. valor total.
+6. unidade de medida (UM);
+7. quantidade;
+8. valor unitário;
+9. valor total.
 
 O AutoTable:
 
@@ -505,9 +524,9 @@ O AutoTable:
 
 ### 10.4 Formatação
 
-- Valores monetários usam `toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })`.
-- No PDF, valores unitários e totais são apresentados normalmente com duas casas, conforme a formatação monetária de BRL.
-- Quantidades usam `toLocaleString('pt-BR')`.
+- Valores monetários usam moeda BRL com quatro casas decimais.
+- Quantidades usam `toLocaleString('pt-BR')` com quatro casas decimais.
+- O valor do frete aparece somente em **Cobrar na NF**; em CIF, a linha mostra apenas transportadora e prazo.
 - Campos vazios de contato, marca ou princípio ativo aparecem como `-`.
 
 ### 10.5 Paginação de totais
@@ -515,6 +534,17 @@ O AutoTable:
 Após a tabela, os totais começam abaixo de `doc.lastAutoTable.finalY`. Se essa posição passar do limite definido no serviço, uma nova página é criada antes dos totais.
 
 Observações também podem iniciar em uma página adicional quando não houver espaço mínimo.
+
+### 10.6 Contrato PDF
+
+A opção **Contrato PDF** usa `gerarContratoPdf`, em `src/services/proposta/contratoPdfService.js`, com o mesmo modelo comum. O arquivo, em A4 retrato, é desenhado sobre as páginas de `src/imagens/contrato` (capa, itens, continuação, benefícios, condições e assinaturas), e as cláusulas são fixas na arte. Ele traz:
+
+- número da proposta com o sequencial da cotação salva, ou `Nº -` quando ela ainda não foi salva;
+- na capa, o total mensal (`totalProdutos`), a quantidade de itens e a estimativa para seis meses (`totalProdutos × 6`);
+- cliente, nome fantasia, CNPJ, cidade/UF, endereço de entrega, contato, telefone e e-mail;
+- tabela com Código, Marca, Descrição, Ref. fabr., UM, Vlr. unit. (R$), Qtd. mensal e Total mensal (R$).
+
+O frete não aparece no Contrato PDF.
 
 ## 11. Geração do Excel
 
@@ -554,21 +584,23 @@ Proposta {unidade}
 | C | Descrição | 48 |
 | D | Princípio ativo | 34 |
 | E | Marca | 22 |
-| F | Quantidade | 14 |
-| G | Valor unitário | 18 |
-| H | Valor total | 18 |
+| F | UM | 10 |
+| G | Quantidade | 16 |
+| H | Valor unitário | 22 |
+| I | Valor total | 22 |
 
 ### 11.4 Formatação numérica
 
 | Campo | Formato Excel |
 |---|---|
-| Quantidade | `#,##0.####` |
+| Quantidade | `#,##0.0000` |
 | Valor unitário | `R$ #,##0.0000` |
-| Valor total | `R$ #,##0.00` |
-| Frete | `R$ #,##0.00` |
-| Total da proposta | `R$ #,##0.00` |
+| Valor total | `R$ #,##0.0000` |
+| Total dos produtos | `R$ #,##0.0000` |
+| Frete | `R$ #,##0.0000` |
+| Total da proposta | `R$ #,##0.0000` |
 
-Assim, o Excel preserva até quatro casas para quantidade e sempre apresenta quatro casas no valor unitário.
+O Excel apresenta quatro casas na quantidade e em todos os valores. A linha do frete mostra transportadora e prazo; em **Cobrar na NF** traz o rótulo "Frete" e o valor, e em CIF traz "Frete CIF", sem valor.
 
 ### 11.5 Recursos da planilha
 
@@ -628,7 +660,9 @@ PDF e Excel usam o mesmo ativo.
 `src/services/proposta/propostaService.js` usa importação dinâmica:
 
 ```js
-const gerar = formato === 'excel'
+const gerar = formato === 'contrato'
+    ? (await import('./contratoPdfService.js')).gerarContratoPdf
+    : formato === 'excel'
     ? (await import('./propostaExcelService.js')).gerarPropostaExcel
     : (await import('./propostaPdfService.js')).gerarPropostaPdf;
 ```
@@ -649,7 +683,7 @@ for (const proposta of propostas) {
 
 Isso reduz concorrência e consumo simultâneo de memória, mas significa que uma falha na segunda unidade ocorre depois que a primeira pode já ter sido baixada.
 
-Qualquer valor de formato diferente de `excel` seleciona atualmente o gerador de PDF.
+O formato `contrato` seleciona o Contrato PDF; qualquer outro valor diferente de `excel` seleciona o gerador de PDF. Uma falha no Contrato PDF é informada como falha na geração em PDF.
 
 ## 15. Nome e download dos arquivos
 
@@ -665,6 +699,8 @@ Exemplos:
 Proposta_201_UNIMED_VALE_DO_SINOS_2026-08-18.pdf
 Proposta_203_UNIMED_VALE_DO_SINOS_2026-08-18.xlsx
 ```
+
+O Contrato PDF usa o mesmo padrão com o prefixo `Contrato_`.
 
 ### 15.1 Sanitização
 
@@ -731,7 +767,7 @@ A guarda, o compartilhamento e a exclusão do arquivo ficam sob responsabilidade
 | Proposta | Pedido ERP |
 |---|---|
 | Saída comercial | Integração transacional |
-| PDF ou Excel | JSON |
+| PDF, Excel ou Contrato PDF | JSON |
 | Gerada no navegador | Enviada ao backend e ao ERP |
 | Não recebe número de pedido | Recebe número por unidade |
 | Não avalia `codSituacao` | Calcula situação 6, 32 ou 70 |
@@ -751,7 +787,6 @@ Esta seção registra o que o código faz hoje; não representa funcionalidade p
 - Ordem de compra é apresentada no PDF, mas não no Excel.
 - Referência do endereço é apresentada no PDF, mas não no Excel.
 - O código do representante existe no modelo, mas não é apresentado nos arquivos.
-- PDF normalmente apresenta o valor unitário com duas casas; Excel apresenta quatro.
 
 ### 19.2 Posicionamento no PDF
 
@@ -774,7 +809,6 @@ A célula de observações usa quebra de texto e mesclagem, mas sua altura não 
 
 - Quantidade e valor zero não bloqueiam a emissão.
 - Falha no contato do cliente não gera alerta específico.
-- O primeiro item retornado pela consulta de cliente é usado sem uma segunda conferência de código.
 - Configurações institucionais são fixas no código.
 
 ### 19.6 Download
@@ -805,13 +839,14 @@ O modal possui `role="dialog"`, `aria-modal` e título associado. Porém, atualm
 
 Revisar, nesta ordem:
 
-1. origem no estado de `PedidoVenda`;
+1. origem no estado da tela (`useEstadoPedido`);
 2. retorno de `obterDadosPropostaTela`;
 3. modelo criado em `propostaDataService`;
 4. renderização no PDF;
 5. renderização no Excel;
-6. cenários com campo preenchido e vazio;
-7. documentação da matriz de conteúdo.
+6. renderização no Contrato PDF, quando o campo fizer parte dele;
+7. cenários com campo preenchido e vazio;
+8. documentação da matriz de conteúdo.
 
 Alterar somente um gerador pode criar divergência entre os formatos.
 
@@ -876,12 +911,11 @@ Os itens abaixo não estão implementados e devem ser tratados como evolução, 
 ### Prioridade média
 
 1. Avisar quando os dados de contato não puderem ser atualizados.
-2. Validar que o cliente retornado pela API corresponde ao código selecionado.
-3. Melhorar paginação de observações no PDF.
-4. Ajustar automaticamente a altura das observações no Excel.
-5. Informar sucesso ou falha por unidade.
-6. Tratar explicitamente formatos inválidos em `propostaService`.
-7. Usar data local também no nome do arquivo.
+2. Melhorar paginação de observações no PDF.
+3. Ajustar automaticamente a altura das observações no Excel.
+4. Informar sucesso ou falha por unidade.
+5. Tratar explicitamente formatos inválidos em `propostaService`.
+6. Usar data local também no nome do arquivo.
 
 ### Evoluções opcionais
 
@@ -917,12 +951,12 @@ Os itens abaixo não estão implementados e devem ser tratados como evolução, 
 ### Valores e frete
 
 - [ ] Valor `9,30` é exportado como 9,30.
-- [ ] Valor com quatro casas é preservado no Excel.
-- [ ] Total do item é quantidade vezes valor unitário.
-- [ ] Total de produtos é a soma dos itens da unidade.
-- [ ] Sem cotação, frete não aparece.
-- [ ] Com cotação, transportadora, prazo e valor aparecem.
-- [ ] Total da proposta inclui o frete uma única vez.
+- [ ] Valores com quatro casas são preservados no PDF e no Excel.
+- [ ] Total do item e total dos produtos correspondem ao cálculo Oracle.
+- [ ] Em CIF sem transportadora, o frete não aparece.
+- [ ] Em CIF com transportadora, aparecem transportadora e prazo, sem valor.
+- [ ] Em Cobrar na NF, o frete cobrado aparece e entra uma única vez no total.
+- [ ] Contrato PDF mostra o sequencial da cotação salva e a estimativa de seis meses.
 
 ### Arquivos
 
@@ -937,12 +971,14 @@ Os itens abaixo não estão implementados e devem ser tratados como evolução, 
 
 ## 23. Referências de código
 
-- `src/views/PedidoVenda.js`: `obterDadosPropostaTela`, `abrirEmissaoProposta` e `emitirProposta`.
+- `src/hooks/pedido/acoes/proposta.js`: `abrirEmissaoProposta` e `emitirProposta`.
+- `src/domain/pedido/mapeadores.js`: `obterDadosPropostaTela`.
 - `src/components/ModalEmitirProposta.js`: escolha do formato.
 - `src/services/proposta/propostaDataService.js`: validação e modelo comum.
 - `src/services/proposta/propostaService.js`: orquestração e importação dinâmica.
 - `src/services/proposta/propostaPdfService.js`: documento PDF.
 - `src/services/proposta/propostaExcelService.js`: planilha Excel.
+- `src/services/proposta/contratoPdfService.js`: Contrato PDF.
 - `src/services/proposta/propostaAssetsService.js`: logotipo.
 - `src/services/proposta/propostaDownloadService.js`: nome e download.
 - `src/config/propostaConfig.js`: empresa, unidades e validade.

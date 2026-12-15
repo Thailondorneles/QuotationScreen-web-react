@@ -1,222 +1,83 @@
-# Projeto Tela Cotacao
+# Tela de cotação
 
-## Documentação funcional e técnica
+Simulador de pedido de venda e módulo de demanda de contratos.
 
-A documentação completa do simulador está disponível em [`docs/README.md`](docs/README.md), incluindo fluxo da tela, regras de cálculo, APIs, payload ERP, propostas, suporte e matriz de testes.
+- **Frontend:** React, na raiz do projeto.
+- **Backend:** Node/Express, em `backend-simfrete`. Faz o login, guarda a sessão e conversa com o ORDS (APEX), o SimFrete e o ERP NL. O navegador nunca chama essas APIs direto.
+- **Produção:** Podman Compose com dois containers. O `nginx` serve o React e encaminha `/api/*` ao backend.
 
-Aplicacao com:
-- frontend React
-- backend Node/Express em `backend-simfrete`
-- publicacao pronta com Podman e Podman Compose
+A documentação funcional e técnica completa está em [docs/README.md](docs/README.md).
 
-## Desenvolvimento local
+## Rodar localmente
 
-### Frontend
+Requisito: Node.js 20 ou superior.
+
 ```bash
+# backend (porta 3001)
+cd backend-simfrete
+npm install
+cp .env.example .env    # preencha os valores
+npm start
+
+# frontend (porta 3000), em outro terminal, na raiz
 npm install
 npm start
 ```
 
-O frontend abre em `http://localhost:3000`.
+Abra `http://localhost:3000`. Em desenvolvimento, o React encaminha as chamadas `/api` ao backend pela opção `proxy` do `package.json`.
 
-### Backend
-```bash
-cd backend-simfrete
-npm install
-node server.js
-```
+## Configuração do backend
 
-O backend sobe em `http://localhost:3001`.
+Arquivo `backend-simfrete/.env` (nunca vai para o Git):
 
-## Producao com Podman
+| Variável | Para que serve |
+|---|---|
+| `PORT` / `HOST` | Porta e endereço do servidor (padrão `3001` e `0.0.0.0`) |
+| `UNIMED_API_BASE_URL` | Base do módulo ORDS, por exemplo `https://<host>/ords/nl/unimed/` |
+| `AUTH_APP_ORIGIN` | Endereço que o usuário abre no navegador, sem barra no final. Com `https`, o cookie da sessão passa a ser seguro |
+| `AUTH_ORDS_BASE_URL` / `AUTH_ORDS_AUTHORIZATION` | Base e cabeçalho do login, quando forem diferentes do ORDS principal |
+| `SIMFRETE_USER` / `SIMFRETE_PASS` | Credenciais do SimFrete |
+| `ERP_PEDIDOS_URL` / `ERP_NL_TOKEN` / `ERP_NL_APLICACAO` | Endpoint e credenciais da integração de pedidos do NL |
 
-Em producao, o fluxo fica assim:
-- o `nginx` serve o frontend React
-- o `nginx` encaminha `/api/*` para o backend
-- o backend chama o SimFrete e a API da Unimed
+O frontend não precisa de configuração: `.env.example` só existe para trocar as URLs de build, que por padrão são `/` e `/api/unimed/`.
 
-Arquivos usados:
-- `Dockerfile.frontend`
-- `backend-simfrete/Dockerfile`
-- `docker-compose.yml`
-- `docker/nginx/default.conf`
+No banco, os parâmetros 50 e 51 da `ES_PARS_CONF` definem os prazos da sessão. Os SQLs que precisam estar aplicados no ORDS ficam em [docs/sql](docs/sql).
 
-## Arquivos de ambiente
-
-### Frontend
-
-Copie `.env.example` para `.env` se quiser sobrescrever as URLs de build:
+## Testes
 
 ```bash
-cp .env.example .env
+npm test -- --watchAll=false        # frontend
+cd backend-simfrete && npm test     # backend
 ```
 
-Valores padrao:
-```env
-REACT_APP_SIMFRETE_API_BASE_URL=/
-REACT_APP_UNIMED_API_BASE_URL=/api/unimed/
-```
+Os arquivos `*.test.js` ficam no Git para validar as mudanças, mas o `.dockerignore` os exclui das imagens: não vão para produção.
 
-Na configuracao atual, o frontend usa o proprio `nginx` como entrada e nao precisa conhecer o IP interno do backend.
+## Publicar no servidor Linux
 
-### Backend
-
-Copie o exemplo:
+Primeira vez:
 
 ```bash
-cp backend-simfrete/.env.example backend-simfrete/.env
-```
-
-Preencha o arquivo `backend-simfrete/.env`:
-
-```env
-PORT=3001
-HOST=0.0.0.0
-SIMFRETE_USER=seu_usuario
-SIMFRETE_PASS=sua_senha
-UNIMED_API_BASE_URL=https://nl-homolog.unimedcentralrs.com.br/ords/nl/unimed/
-AUTH_APP_ORIGIN=http://localhost:3000
-ERP_PEDIDOS_URL=https://<host-do-erp>/<rota-de-integracao>
-ERP_NL_TOKEN=<token-do-erp>
-ERP_NL_APLICACAO=99
-```
-
-Em produção, configure `AUTH_APP_ORIGIN` com a origem que o usuário abre no navegador, sem a barra final. Se a autenticação usar outra base ORDS, configure `AUTH_ORDS_BASE_URL`. Consulte o [guia de implantação](docs/10-implantacao-seguranca-manutencao.md) e o [contrato de login](docs/17-login-e-sessao.md).
-
-## Como subir no Linux
-
-### 1. Instalar Podman
-
-```bash
-sudo dnf module install -y container-tools:ol8
-podman version
-podman info
-```
-
-Confira:
-
-```bash
-podman --version
-podman compose version
-```
-
-### 2. Enviar o projeto para o servidor
-
-Voce pode:
-- clonar com `git clone`
-- copiar a pasta com WinSCP
-- usar `scp`
-
-Depois entre na pasta do projeto:
-
-```bash
-cd projeto-tela-cotacao
-```
-
-### 3. Criar os arquivos `.env`
-
-```bash
-cp .env.example .env
-cp backend-simfrete/.env.example backend-simfrete/.env
-```
-
-Edite `backend-simfrete/.env` com suas credenciais reais.
-
-Confirme os handlers ORDS e cadastre as sequências 50 e 51 com o [script de prazos de sessão](docs/sql/es_pars_conf_prazos_sessao.sql), caso ainda não existam.
-
-### 4. Construir e subir
-
-```bash
+git clone <repositório> && cd QuotationScreen-web-react
+cp backend-simfrete/.env.example backend-simfrete/.env   # preencha os valores
 podman compose up -d --build
 ```
 
-Esse comando:
-- builda o frontend React
-- builda o backend Node
-- sobe os dois containers
-
-### 5. Verificar se subiu
-
-```bash
-podman ps
-```
-
-Para ver logs:
-
-```bash
-podman compose logs -f
-```
-
-Logs so do backend:
-
-```bash
-podman compose logs -f backend
-```
-
-### 6. Acessar a aplicacao
-
-Abra no navegador:
-
-```text
-http://172.20.3.37
-```
-
-## Como atualizar depois de publicar
-
-Sempre que mudar o codigo:
+Atualizar depois de uma mudança (backend e frontend sobem juntos):
 
 ```bash
 git pull
 podman compose up -d --build
 ```
 
-## Comandos uteis
+A aplicação fica na porta 80 do servidor (troque em `docker-compose.yml` se ela estiver ocupada). Arquivos envolvidos: `Dockerfile.frontend`, `backend-simfrete/Dockerfile`, `docker-compose.yml` e `docker/nginx/default.conf`.
 
-Parar os containers:
-
-```bash
-podman compose down
-```
-
-Reiniciar:
+Comandos do dia a dia:
 
 ```bash
-podman compose restart
+podman compose ps                 # situação dos containers
+podman compose logs -f backend    # logs do backend
+podman compose restart            # reiniciar
+podman compose down               # parar
 ```
 
-Ver containers:
-
-```bash
-podman compose ps
-```
-
-## Estrategia usada aqui
-
-### Frontend
-- buildado com `npm run build`
-- servido por `nginx`
-
-### Backend
-- rodando com `node server.js`
-- exposto apenas dentro da rede do `podman compose`
-
-### Proxy
-- as requisições em `/api/` passam pelo `nginx`
-- o navegador fala so com a porta `80`
-
-## Observacoes importantes
-
-- `npm start` e so para desenvolvimento
-- em producao, o React deve usar `npm run build`
-- o arquivo `backend-simfrete/.env` nao deve ir para o Git
-- os testes ficam no repositório para validação antes do deploy e são excluídos das imagens. Rode `npm test -- --watchAll=false` no frontend e `npm test` em `backend-simfrete`.
-- o Compose injeta o `.env` do backend ao iniciar o contêiner. Os arquivos de ambiente locais ficam fora do build.
-- a porta publicada hoje e a `80`; se ja existir outro servico nela, troque no `docker-compose.yml`
-
-## Primeira publicacao resumida
-
-1. Instale Podman no Linux.
-2. Copie o projeto para o servidor.
-3. Crie `backend-simfrete/.env`.
-4. Rode `podman compose up -d --build`.
-5. Abra `http://172.20.3.37`.
+Detalhes de segurança, variáveis e manutenção: [docs/10-implantacao-seguranca-manutencao.md](docs/10-implantacao-seguranca-manutencao.md).

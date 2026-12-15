@@ -153,7 +153,8 @@ function criarAcessoPedidos(api) {
   }
 
   async function excluirPedido(id) {
-    const { status, data } = await api.delete(RECURSO, {
+    // No ORDS a exclusão do pedido inteiro é o handler POST de EsPePedidos (não há DELETE nessa rota).
+    const { status, data } = await api.post(RECURSO, undefined, {
       headers: { id: informarId(id), 'Content-Type': null }
     });
     if (status !== 200 || data?.success !== true || data?.erro) {

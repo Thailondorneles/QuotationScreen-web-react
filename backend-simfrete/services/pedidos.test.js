@@ -125,8 +125,9 @@ test('rotas Express consultam e excluem pedidos de teste via ORDS simulado', asy
   });
   ords.get('/EsPeObservacoes', (_req, res) => res.json({ items: [{ num_seq_pedido: 1, cod_vers_cotacao: 2 }] }));
   ords.get('/EsPeEnderecos', (_req, res) => res.json({ items: [] }));
-  ords.delete('/EsPePedidos', (req, res) => {
+  ords.post('/EsPePedidos', (req, res) => {
     assert.equal(req.get('versao'), undefined);
+    assert.equal(req.get('content-length') ?? '0', '0');
     assert.deepEqual(Object.keys(req.query), []);
     const id = Number(req.get('id'));
     requisicoes.push(id);

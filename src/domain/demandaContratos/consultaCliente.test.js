@@ -32,3 +32,15 @@ test('usa unidade do contrato quando reserva não a informa e filtra sem perder 
     expect(filtrarConsulta(linhas, { unidade: '203' })).toHaveLength(0);
     expect(filtrarConsulta(linhas)).toHaveLength(1);
 });
+
+test('reaproveita o preparo das mesmas listas no mesmo dia e refaz ao mudar o dia ou os dados', async () => {
+    const { prepararConsultaCompartilhada } = await import('./consultaCliente');
+    const contratos = [{ ...item, num_pedido: 37, qtd_negociada: 100 }];
+    const reservas = [];
+    const primeiro = prepararConsultaCompartilhada(contratos, reservas, hoje);
+    expect(prepararConsultaCompartilhada(contratos, reservas, new Date(2026, 10, 20, 18))).toBe(primeiro);
+    expect(primeiro).toEqual(prepararConsulta(contratos, reservas, hoje));
+    expect(prepararConsultaCompartilhada(contratos, reservas, new Date(2026, 10, 21))).not.toBe(primeiro);
+    expect(prepararConsultaCompartilhada([...contratos], reservas, hoje)).not.toBe(primeiro);
+    expect(prepararConsultaCompartilhada(null, reservas, hoje)).toEqual([]);
+});

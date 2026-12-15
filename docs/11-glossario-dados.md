@@ -1,8 +1,5 @@
 # 11 — Glossário e dicionário de dados
 
-> **07/10/2026:** referencias a conexao direta, pool, SQL e log Oracle neste documento descrevem a implementacao anterior. O backend atual usa HTTP para dados e auditoria: consulte [Acesso a dados por APIs](16-acesso-dados-apis.md). Nao configure credenciais ou bibliotecas Oracle neste projeto.
-
-
 ## 1. Convenções
 
 Este documento descreve termos, constantes, estados e proveniência dos dados do simulador.
@@ -23,7 +20,7 @@ Convenções de nomes:
 | **Acordo comercial** | Relação cliente/item retornada por `itensAcordos`; gera destaque visual e informação de pedidos associados |
 | **Condição de pagamento** | Código/descrição comercial; também compõe a chave da tributação |
 | **Consumidor final** | Indicador `ind_consumidor` vindo do cliente detalhado e enviado como `indConsumidor` |
-| **DIFAL** | Diferencial de alíquota calculado quando a regra fiscal contém `DIF` |
+| **DIFAL** | Diferencial de alíquota |
 | **ERP/NL** | Sistema de destino do pedido integrado |
 | **FCP** | Fundo de Combate à Pobreza; tributo subtraído da sobra |
 | **Frete cotado** | Alternativa retornada pelo SimFrete e selecionada para uma unidade |
@@ -45,7 +42,7 @@ Convenções de nomes:
 | **Sobra bruta** | Venda menos custo médio |
 | **Sobra real** | Sobra bruta menos impostos considerados e frete rateado |
 | **Sobra total** | Soma da sobra real dividida pela venda dos itens selecionados da unidade |
-| **ST** | Substituição tributária; pode usar lista, índice ou preço de venda como base |
+| **ST** | Substituição tributária |
 | **Triangulação/remessa** | Cliente e operação opcionais enviados como destino de remessa |
 | **Unidade 201** | Matriz |
 | **Unidade 203** | Filial |
@@ -54,32 +51,32 @@ Convenções de nomes:
 
 | Constante | Valor atual | Uso | Fonte |
 |---|---:|---|---|
-| Empresa ERP | `01` | `codEmp` no envelope, pedido e endereço | `PedidoVenda.js` |
-| Complemento ERP | `0` | `codCompl` do pedido/endereço | `PedidoVenda.js` |
-| Máquina | `1` | `codMaquina` | `PedidoVenda.js` |
-| Reserva | `7` | `codReserva` de todo item | `PedidoVenda.js` |
-| Tipo de transação | `1` | pedido, item, observação e endereço | `PedidoVenda.js` |
-| Tipo de frete ERP | `1` | `tipFrete` fixo | `PedidoVenda.js` |
-| Valor alterado | `0` | `indVlrAlterado` fixo | `PedidoVenda.js` |
-| Modalidade padrão | `2` | Orçamento | `PedidoVenda.js` |
-| Modalidade alternativa | `7` | Orçamento/Contrato | `PedidoVenda.js` |
-| Situação normal modalidade 2 | `6` | sem desvio | `PedidoVenda.js` |
-| Situação normal modalidade 7 | `32` | sem desvio | `PedidoVenda.js` |
-| Situação de aprovação | `70` | qualquer desvio de margem | `PedidoVenda.js` |
-| Margem total mínima | `6%` | por unidade | `PedidoVenda.js` |
-| Margem AC | `4%` | classificações A/B | `PedidoVenda.js` |
-| Margem MMT | `6%` | classificações I/T | `PedidoVenda.js` |
-| Cubagem | `300 kg/m³` | rateio do frete | `PedidoVenda.js` |
+| Empresa ERP | `01` | `codEmp` no envelope, pedido e endereço | `domain/pedido/mapeadores.js` e `backend-simfrete/services/pedidoErp.js` |
+| Complemento ERP | `0` | `codCompl` do pedido/endereço | `domain/pedido/mapeadores.js` e `backend-simfrete/services/pedidoErp.js` |
+| Máquina | `1` | `codMaquina` | `domain/pedido/mapeadores.js` e `backend-simfrete/services/pedidoErp.js` |
+| Reserva | `7` | `codReserva` de todo item | `domain/pedido/mapeadores.js` e `backend-simfrete/services/pedidoErp.js` |
+| Tipo de transação | `1` | pedido, item, observação e endereço | `domain/pedido/mapeadores.js` e `backend-simfrete/services/pedidoErp.js` |
+| Tipo de frete ERP | `1` ou `3` | `tipFrete`: 1 em CIF, 3 em Cobrar na NF | `domain/pedido/mapeadores.js` e `backend-simfrete/services/pedidoErp.js` |
+| Valor alterado | `0` | `indVlrAlterado` fixo | `domain/pedido/mapeadores.js` e `backend-simfrete/services/pedidoErp.js` |
+| Modalidade padrão | `2` | Orçamento | `hooks/pedido/useEstadoPedido.js` |
+| Modalidade alternativa | `7` | Orçamento/Contrato | `hooks/pedido/useEstadoPedido.js` |
+| Situação normal modalidade 2 | `6` | sem desvio | `hooks/pedido/acoes/integracao.js` e `backend-simfrete/services/pedidoErp.js` |
+| Situação normal modalidade 7 | `32` | sem desvio | `hooks/pedido/acoes/integracao.js` e `backend-simfrete/services/pedidoErp.js` |
+| Situação de aprovação | `70` | qualquer desvio de margem | `hooks/pedido/acoes/integracao.js` e `backend-simfrete/services/pedidoErp.js` |
+| Margem total mínima | `6%`; `4%` se a unidade só tem AC | por unidade | `/conf` (`SOBRA_MINIMA_TOTAL_GERAL` e `SOBRA_MINIMA_TOTAL_AC`) |
+| Margem AC | `4%` | classificações A/B | `/conf` (`SOBRA_MINIMA_AC_ITEM`) |
+| Margem MMT | `6%` | classificações I/T | `/conf` (`SOBRA_MINIMA_MMT_ITEM`) |
+| Cubagem | `300 kg/m³` | rateio do frete | `hooks/pedido/acoes/frete.js` |
 | Página padrão | `25` | maioria das LOVs/APIs | serviços/componentes |
-| Cache padrão | `5 min` | clientes, itens, lotes e impostos | serviços/componentes |
+| Cache padrão | `5 min` | clientes, itens e lotes | serviços/componentes |
 | Validade da proposta | `15 dias` por padrão | a partir da emissão | `PROPOSTA_VALIDADE_DIAS` |
 | Filtro inicial de itens | `POLIMAX` | primeira visão da LOV | `LovItens.js` |
-| Concorrência de enriquecimento | `3` | itens na tela | `PedidoVenda.js` |
-| Concorrência fiscal da LOV | `4` | itens visíveis | `LovItens.js` |
-| Concorrência de acordos | `5` | itens visíveis | `LovItens.js` |
+| Concorrência de enriquecimento | `3` | itens na tela | `hooks/pedido/acoes/itens.js` e `carregarItensCotacao.js` |
+| Concorrência de acordos | `2` | itens visíveis na LOV | `LovItens.js` |
 | Timeout ORDS backend | `20 s` | proxy Unimed | `server.js` |
 | Timeout SimFrete | `20 s` | frontend e externo | configuração/backend |
-| Timeout ERP | `30 s` | frontend e externo | serviço/backend |
+| Timeout do envio ao ERP | `120 s` | tela → backend | `src/services/pedidosErp.js` |
+| Timeout ERP no backend | `30 s` | backend → NL | `server.js` |
 | Limite do JSON | `1 MB` | Express | `server.js` |
 
 ## 4. Cadastro das unidades
@@ -104,17 +101,16 @@ Fonte: `src/config/propostaConfig.js` e `propostaAssetsService.js`.
 
 ```mermaid
 flowchart TD
-    UI[Entrada do usuário] --> STATE[Estado PedidoVenda]
+    UI[Entrada do usuário] --> STATE[Estado da cotação]
     CLIENTES[clientes / ClienteDetalhado] --> STATE
     REP[representantes] --> STATE
     CAD[operações / pagamento / endereço] --> STATE
     ITEM[itens] --> ITEMSTATE[Item da tela]
     DET[itensDetalhados] --> ITEMSTATE
-    IMP[impostos] --> ITEMSTATE
     LISTA[listaPreco] --> ITEMSTATE
     CLASS[itensClassificacao] --> ITEMSTATE
     HIST[acordos / compras / lotes] --> ITEMSTATE
-    STATE --> CALC[Cálculos locais]
+    STATE --> CALC[Cálculo Oracle e regras da tela]
     ITEMSTATE --> CALC
     SF[SimFrete] --> FRETE[Frete selecionado e rateado]
     FRETE --> CALC
@@ -186,47 +182,23 @@ Estados `openLov*`, menus, modais e `loading` são exclusivamente de interface e
 | Campo | Significado | Proveniência |
 |---|---|---|
 | `quantidade` | quantidade negociada | usuário ou múltiplo/default |
-| `valorLista` | preço unitário usado na venda | `impostos.vlr_item`, editável conforme regra |
-| `codListaPreco` | lista aplicada | `impostos.cod_lista` |
-| `infoListaPreco` | metadados da lista | `listaPreco` |
+| `valorLista` | preço unitário usado na venda | `precoUnitarioNegociado` do cálculo Oracle, editável conforme regra |
+| `codListaPreco` | lista aplicada | `codListaPreco` do cálculo Oracle |
 | `precoListaPromocional` | preço possui mínimo promocional | derivado de `ind_promocao` |
 | `valorMinimoLista` | limite inferior | preço original promocional |
 | `precoListaBloqueado` | contrato; edição bloqueada | derivado de `tip_aplicacao` |
 | `sobraDesejada` | percentual digitado para cálculo inverso | usuário |
 | `selecionado` | item participa das saídas | usuário/regra tributária |
 | `valorFrete` | parcela de frete do item | cálculo local |
-| `semTributacao` | ausência de tributação | `num_seq_busca == null` |
+| `semTributacao` | ausência de tributação | `semTributacao` do cálculo Oracle |
 
 `valorLista` pode alternar entre número e string localizada. Antes de cálculos/integração deve ser normalizado por conversão decimal brasileira.
 
-### 7.4 Fiscal
-
-Objeto interno `impostos`:
-
-| Campo interno | Campo da API | Uso |
-|---|---|---|
-| `perIcms` | `per_icms` | ICMS |
-| `perPis` | `per_aliq_pis` | PIS |
-| `perCofins` | `per_aliq_cofins` | COFINS |
-| `perIpi` | `per_ipi` | IPI |
-| `perFcp` | `per_fcp` | FCP |
-| `perSubstTrib` | `per_subst_trib` | ST |
-| `perDifal` | diferença entre ST e ICMS | DIFAL |
-| `difal` | `txt_refaz_bc_st` | identifica regra DIF |
-| `idxSubsTrib` | `idx_subs_trib` | base indexada de ST |
-| `listaST` | `cod_lista_st` | lista usada como base ST |
-| `perFunrural` | `per_funrural` | cálculo informativo |
-| `indSubsMercadoria` | `ind_subs_mercadoria` | habilita ST/DIFAL |
-| `codListaPreco` | `cod_lista` | lista principal |
-
-`baseST` é calculada consultando o valor do item na `listaST`.
-
-### 7.5 Informações auxiliares
+### 7.4 Informações auxiliares
 
 | Campo | Origem | Uso |
 |---|---|---|
 | `acordosComerciais` | `itensAcordos` | legenda e detalhes |
-| `ultimaCompraItem` | `itensUltimaCompra` | detalhe do item |
 | `ultimaCompraItemDasUltimasCompras` | `clientesUltimaCompra` | destaque e ordenação |
 | lote próximo | mapa externo por `cod_item` | cor e ampulheta |
 
@@ -236,11 +208,9 @@ Objeto interno `impostos`:
 |---|---|
 | `valorVendaTotal` | quantidade × preço |
 | `valorCustoTotal` | quantidade × custo médio |
-| `totalImpostos` | ICMS + PIS + COFINS + IPI + DIFAL + ST + FCP |
 | `sobraBruta` | venda − custo |
 | `sobraReal` | sobra bruta − impostos − frete |
 | `sobraPercentual` | sobra real ÷ venda × 100 |
-| `valorFunrural` | venda × percentual; não reduz sobra |
 | `pesoReal` | peso bruto × quantidade |
 | `pesoCubado` | m³ × quantidade × 300 |
 | `pesoCobranca` | maior entre real e cubado |
@@ -302,14 +272,15 @@ Somente observações com ao menos uma marcação são enviadas. A proposta incl
 |---|---|
 | `desEndereco` | tipo + logradouro |
 | `desLogradouro` | logradouro digitado |
-| `codLogradouro` | `cod_tipo` encontrado pela descrição |
+| `codTipoLogradouro` | `cod_tipo` encontrado pela descrição |
+| `desReferencia` | referência digitada |
 | `desBairro` | bairro |
 | `codCidade` | código IBGE numérico |
 | `numCep` | somente dígitos, convertido em número |
 | `numLogradouro` | somente dígitos, convertido em número |
 | `dtaTransacao` | data de carga ou data atual |
 
-Complemento, referência, UF e descrição da cidade não seguem no endereço ERP. O modelo comum da proposta mantém esses dados; o PDF apresenta complemento e referência, enquanto o Excel atualmente omite a referência.
+Complemento, UF e descrição da cidade não seguem no endereço ERP. O modelo comum da proposta mantém esses dados; o PDF apresenta complemento e referência, enquanto o Excel omite a referência.
 
 ## 10. Modelo comum da proposta
 
@@ -342,6 +313,8 @@ E-mail:   clienteDetalhado.email → des_email → cliente.des_email/email
 
 Antes da emissão, a tela tenta enriquecer `cliente` com `GET clientes/{codigo}`. Falha nessa chamada não bloqueia a exportação.
 
+O total de cada item e o total dos produtos vêm do cálculo Oracle (`valorVendaTotal`). `totalProposta` soma o frete cobrado na nota somente em **Cobrar na NF**.
+
 ## 11. Estados de integração
 
 ### Situação funcional do pedido
@@ -359,7 +332,7 @@ Antes da emissão, a tela tenta enriquecer `cliente` com `GET clientes/{codigo}`
 | INTEGRADO | Envio ao ERP concluído com sucesso |
 | ERRO | Falha no envio ao ERP |
 
-O Express registra o resultado via EsPePedidosIntegracaoLog. Se a API falhar, o registro pode estar ausente. A etapa da falha pode ser inicio, consultar_cotacao, montar_payload_erp ou post_erp. [Integração ERP](04-integracoes-apis.md#8-integração-erp)
+O Express registra o resultado via EsPePedidosIntegracaoLog. Se a API falhar, o registro pode estar ausente. A etapa da falha pode ser inicio, consultar_cotacao, validar_cotacao, montar_payload_erp ou post_erp. [Integração ERP](04-integracoes-apis.md#8-integração-erp)
 
 ## 12. Estados visuais
 
@@ -418,7 +391,6 @@ Por isso, um endereço parcial pode enviar `numCep: 0` ou `numLogradouro: 0`.
 | clientes completos | módulo | 5 min |
 | itens completos | módulo | 5 min |
 | lotes | módulo | 5 min |
-| impostos | módulo/chave completa | 5 min |
 | detalhe do cliente | tela | até desmontar |
 | representante/histórico | tela | até desmontar |
 | lista de preço | tela | até desmontar |
@@ -431,7 +403,9 @@ Limpar o formulário não elimina todos os caches baseados em `useRef`. Recarreg
 
 | Domínio | Fonte principal |
 |---|---|
-| Estado e fluxo | `src/views/PedidoVenda.js` |
+| Tela | `src/views/PedidoVenda.js` e `src/components/pedido/` |
+| Estado e fluxo | `src/hooks/pedido/` (`useEstadoPedido`, `usePedidoVenda` e `acoes/`) |
+| Regras e mapeamentos | `src/domain/pedido/` |
 | Cliente | `src/services/clientes.js` |
 | Item | `src/services/itens.js` |
 | Fiscal | `src/services/tributacaoOracle.js` |
@@ -439,21 +413,21 @@ Limpar o formulário não elimina todos os caches baseados em `useRef`. Recarreg
 | Cadastros/endereços | `src/services/*.js` correspondentes |
 | Frete | `src/config/simFreteService.js` |
 | Pedido ERP frontend | `src/services/pedidosErp.js` |
-| Backend/proxy/Oracle/ERP | `backend-simfrete/server.js` |
+| Backend/proxy/Oracle/ERP | `backend-simfrete/server.js` e `backend-simfrete/services/` (`pedidoErp.js` confere e monta o pedido) |
 | Modelo da proposta | `src/services/proposta/propostaDataService.js` |
 | PDF | `propostaPdfService.js` |
 | Excel | `propostaExcelService.js` |
+| Contrato PDF | `contratoPdfService.js` |
 | Configuração da proposta | `src/config/propostaConfig.js` |
 
 ## 16. Pontos que exigem definição futura
 
-1. Semântica definitiva de `tipFrete = 1` e ausência dos dados cotados no ERP.
+1. Ausência da transportadora, do prazo e do custo cotado no pedido enviado ao ERP.
 2. Quando `indVlrAlterado` deve mudar para 1.
-3. Envio de complemento, referência e UF no endereço.
+3. Envio de complemento e UF no endereço.
 4. Formato validado da data de carga.
 5. Renumeração de `numItem` por payload/unidade.
 6. Política de expiração/invalidação dos caches sem TTL.
 7. Tratamento de item sem classificação AC/MMT.
 8. Política de retenção de payloads e respostas no Oracle.
-9. Identidade confiável do usuário da integração.
-10. Idempotência e reconciliação entre frontend, Oracle e ERP.
+9. Idempotência e reconciliação entre frontend, Oracle e ERP.

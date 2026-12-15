@@ -1,5 +1,9 @@
-function criarConsultaCarteira(api) {
-  const verificacoes = new Map();
+// Os códigos da carteira de cada representante ficam guardados por alguns minutos.
+// Assim a validação de cada requisição não relê a carteira inteira no ORDS.
+const TTL_CARTEIRA_MS = 5 * 60 * 1000;
+
+function criarConsultaCarteira(api, { ttlCarteira = TTL_CARTEIRA_MS, agora = Date.now } = {}) {
+  const carteiras = new Map();
   const paginasEmAndamento = new Map();
 
   async function consultarEscopo(recurso, params, representante) {
@@ -21,22 +25,38 @@ function criarConsultaCarteira(api) {
     return consulta;
   }
 
-  function pertenceACarteira(cliente, representante) {
-    const chave = `${representante}:${cliente}`;
-    if (verificacoes.has(chave)) return verificacoes.get(chave);
+  async function lerCodigosCarteira(representante) {
+    const clientes = new Set();
+    let offset = 0;
+    while (true) {
+      const { data } = await consultarPaginaClientes({ offset: String(offset), limit: '500' }, representante);
+      for (const item of data.items) clientes.add(String(item.cod_pessoa));
+      if (data.hasMore !== true) return clientes;
+      if (!data.items.length) throw new Error('Paginacao invalida da carteira.');
+      offset += data.items.length;
+    }
+  }
 
-    const consulta = (async () => {
-      let offset = 0;
-      while (true) {
-        const { data } = await consultarEscopo('clientes', { offset, limit: 500 }, representante);
-        if (data.items.some(item => String(item.cod_pessoa) === cliente)) return true;
-        if (data.hasMore !== true) return false;
-        if (!data.items.length) throw new Error('Paginacao invalida da carteira.');
-        offset += data.items.length;
-      }
-    })().finally(() => verificacoes.delete(chave));
-    verificacoes.set(chave, consulta);
-    return consulta;
+  // Compartilha a leitura em andamento e guarda o resultado; falhas não ficam guardadas.
+  function listarCodigosCarteira(representante) {
+    const chave = String(representante);
+    const atual = carteiras.get(chave);
+    if (atual && (atual.pendente || atual.expiraEm > agora())) return atual.consulta;
+    const entrada = { pendente: true, expiraEm: 0 };
+    entrada.consulta = lerCodigosCarteira(representante).then(codigos => {
+      entrada.pendente = false;
+      entrada.expiraEm = agora() + ttlCarteira;
+      return codigos;
+    }, erro => {
+      if (carteiras.get(chave) === entrada) carteiras.delete(chave);
+      throw erro;
+    });
+    carteiras.set(chave, entrada);
+    return entrada.consulta;
+  }
+
+  async function pertenceACarteira(cliente, representante) {
+    return (await listarCodigosCarteira(representante)).has(String(cliente));
   }
 
   async function consultar(recurso, query, representante, somenteCarteira = false) {
@@ -68,17 +88,7 @@ function criarConsultaCarteira(api) {
   }
 
   consultar.pertenceACarteira = pertenceACarteira;
-  consultar.listarCodigosCarteira = async representante => {
-    const clientes = new Set();
-    let offset = 0;
-    while (true) {
-      const { data } = await consultarPaginaClientes({ offset: String(offset), limit: '500' }, representante);
-      for (const item of data.items) clientes.add(String(item.cod_pessoa));
-      if (data.hasMore !== true) return clientes;
-      if (!data.items.length) throw new Error('Paginacao invalida da carteira.');
-      offset += data.items.length;
-    }
-  };
+  consultar.listarCodigosCarteira = listarCodigosCarteira;
   return consultar;
 }
 

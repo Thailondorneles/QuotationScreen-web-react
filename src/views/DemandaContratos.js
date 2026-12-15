@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertasReservas } from '../components/demandaContratos/AlertasReservas';
+import { AlertasVencimentos } from '../components/demandaContratos/AlertasVencimentos';
+import { AlertasVisitas } from '../components/demandaContratos/AlertasVisitas';
 import { useCarteiraAtividades } from '../hooks/demandaContratos/useCarteiraAtividades';
 import { useInformacoesCliente } from '../hooks/demandaContratos/useInformacoesCliente';
 import { ConsultaPorCliente } from '../components/demandaContratos/ConsultaPorCliente';
@@ -23,13 +26,23 @@ export function DemandaContratos() {
     const [historico, setHistorico] = useState(null);
     const [estadoContratos, setEstadoContratos] = useState('ocioso');
     const [itensContratos, setItensContratos] = useState(null);
-    const [consultaPropostas, setConsultaPropostas] = useState({ estado: 'ocioso' });
+    // As consultas dos contadores (Negociações e Alertas) começam ao abrir a tela, em segundo plano.
+    const [consultaPropostas, setConsultaPropostas] = useState({ estado: 'carregando' });
+    const [abaAlertas, setAbaAlertas] = useState('visitas');
+    const [alertasVisitas, setAlertasVisitas] = useState(null);
+    const [alertasVencimentos, setAlertasVencimentos] = useState(null);
+    const contarVisitas = useCallback(total => setAlertasVisitas(total), []);
+    const [alertasReservas, setAlertasReservas] = useState(null);
+    const contarVencimentos = useCallback(total => setAlertasVencimentos(total), []);
+    const contarReservas = useCallback(total => setAlertasReservas(total), []);
+    const totalAlertas = (alertasVisitas || 0) + (alertasVencimentos || 0) + (alertasReservas || 0);
     const consulta = useInformacoesCliente();
     const dadosCarteira = useCarteiraAtividades();
     const contratos = useMemo(() => itensContratos && agruparContratosFechados(itensContratos), [itensContratos]);
     const clientesAtivo = area === 'clientes';
     const negociacoesAtivo = area === 'negociacoes';
     const painelAtivo = area === 'painel';
+    const alertasAtivo = area === 'alertas';
     const codigoHistorico = String(historico?.cliente.cod_pessoa ?? '');
     const totalPropostas = consultaPropostas.dados?.propostas.length;
 
@@ -57,10 +70,12 @@ export function DemandaContratos() {
 
     function abrirNegociacoes() {
         if (estadoContratos === 'ocioso') setEstadoContratos('carregando');
+        if (consultaPropostas.estado === 'ocioso') recarregarPropostas();
         setArea('negociacoes');
     }
 
     const abrirHistorico = (cliente, unidade) => setHistorico({ cliente, unidade });
+    const abrirConsultaCliente = cliente => { consulta.consultar(cliente); setArea('clientes'); setAba('consulta'); };
     const recarregarContratos = () => setEstadoContratos('carregando');
     const recarregarPropostas = () => setConsultaPropostas({ estado: 'carregando' });
 
@@ -75,7 +90,12 @@ export function DemandaContratos() {
             <nav className="demanda-abas" aria-label="Áreas de Demanda contratos">
                 <button type="button" aria-current={painelAtivo ? 'page' : undefined} onClick={() => setArea('painel')}>Meu painel</button>
                 <button type="button" aria-current={clientesAtivo ? 'page' : undefined} onClick={() => setArea('clientes')}>Clientes</button>
-                <button type="button" aria-current={negociacoesAtivo ? 'page' : undefined} onClick={abrirNegociacoes}>Negociações</button>
+                <button type="button" aria-current={negociacoesAtivo ? 'page' : undefined} onClick={abrirNegociacoes}>
+                    Negociações{!!totalPropostas && <span className="demanda-subaba-contagem demanda-contagem-alerta">{totalPropostas}</span>}
+                </button>
+                <button type="button" aria-current={alertasAtivo ? 'page' : undefined} onClick={() => setArea('alertas')}>
+                    Alertas{!!totalAlertas && <span className="demanda-subaba-contagem demanda-contagem-alerta">{totalAlertas}</span>}
+                </button>
             </nav>
             {clientesAtivo && <nav className="demanda-subabas" aria-label="Consultas de clientes">
                 { [['informacoes', 'Informações de Clientes'], ['consulta', 'Manutenção do Contrato'], ['geral', 'Visão geral']].map(([id, nome]) => <button key={id} type="button" aria-current={aba === id ? 'page' : undefined} onClick={() => setAba(id)}>{nome}</button>) }
@@ -86,13 +106,29 @@ export function DemandaContratos() {
                 <button type="button" aria-current={abaNegociacoes === 'andamento' ? 'page' : undefined}
                     onClick={() => setAbaNegociacoes('andamento')}>Em andamento</button>
                 <button type="button" aria-current={abaNegociacoes === 'aguardando' ? 'page' : undefined} onClick={abrirPropostas}>
-                    Aguardando cliente{!!totalPropostas && <span className="demanda-subaba-contagem">{totalPropostas}</span>}
+                    Aguardando cliente{!!totalPropostas && <span className="demanda-subaba-contagem demanda-contagem-alerta">{totalPropostas}</span>}
                 </button>
+            </nav>}
+            {alertasAtivo && <nav className="demanda-subabas" aria-label="Alertas">
+                {[['visitas', 'Visitas', alertasVisitas], ['vencimentos', 'Vencimentos', alertasVencimentos], ['reservas', 'Reservas pendentes', alertasReservas]].map(([id, nome, total]) =>
+                    <button key={id} type="button" aria-current={abaAlertas === id ? 'page' : undefined} onClick={() => setAbaAlertas(id)}>
+                        {nome}{!!total && <span className="demanda-subaba-contagem demanda-contagem-alerta">{total}</span>}
+                    </button>)}
             </nav>}
         </section>
         <div className="demanda-conteudo-aba" hidden={!clientesAtivo || aba !== 'informacoes'}><InformacoesCliente consulta={consulta} /></div>
         <div className="demanda-conteudo-aba" hidden={!clientesAtivo || aba !== 'consulta'}><ConsultaPorCliente consulta={consulta} ativa={clientesAtivo && aba === 'consulta'} /></div>
         <div className="demanda-conteudo-aba" hidden={!clientesAtivo || aba !== 'geral'}><VisaoGeral ativa={clientesAtivo && aba === 'geral'} onAbrirCliente={cliente => { consulta.consultar(cliente); setAba('consulta'); }} /></div>
+        <div className="demanda-conteudo-aba" hidden={!alertasAtivo || abaAlertas !== 'visitas'}>
+            <AlertasVisitas ativa={alertasAtivo} precarregar atividades={dadosCarteira.atividades} carteira={dadosCarteira.carteira}
+                onContagem={contarVisitas} onAbrirHistorico={abrirHistorico} onAbrirCliente={abrirConsultaCliente} />
+        </div>
+        <div className="demanda-conteudo-aba" hidden={!alertasAtivo || abaAlertas !== 'vencimentos'}>
+            <AlertasVencimentos ativa={alertasAtivo} precarregar onContagem={contarVencimentos} onAbrirCliente={abrirConsultaCliente} />
+        </div>
+        <div className="demanda-conteudo-aba" hidden={!alertasAtivo || abaAlertas !== 'reservas'}>
+            <AlertasReservas ativa={alertasAtivo} precarregar onContagem={contarReservas} onAbrirCliente={abrirConsultaCliente} />
+        </div>
         <div className="demanda-conteudo-aba" hidden={!painelAtivo}>
             <MeuPainel ativa={painelAtivo} dadosCarteira={dadosCarteira} onAbrirHistorico={abrirHistorico} />
         </div>

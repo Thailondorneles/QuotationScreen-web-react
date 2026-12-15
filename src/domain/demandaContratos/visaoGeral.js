@@ -1,10 +1,10 @@
-import { prepararConsulta, resumirConsulta } from './consultaCliente';
+import { prepararConsultaCompartilhada, resumirConsulta } from './consultaCliente';
 import { valorContratadoVigencia } from './contratos';
 
 const normalizar = valor => String(valor ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const pedidos = itens => new Set(itens.map(item => `${item.cod_cliente}|${item.origem}|${item.num_pedido}`)).size;
 
-function resumirValorContratado(itens) {
+export function resumirValorContratado(itens) {
     let total = 0;
     let semVigencia = 0;
     itens.forEach(item => {
@@ -16,7 +16,7 @@ function resumirValorContratado(itens) {
 }
 
 export function montarVisaoGeral(contratos = [], reservas = [], filtros = {}, hoje = new Date()) {
-    const todos = prepararConsulta(contratos, reservas, hoje);
+    const todos = prepararConsultaCompartilhada(contratos, reservas, hoje);
     const unidades = [...new Set(todos.map(item => item.unidade).filter(Boolean))].sort();
     const porCliente = new Map();
     todos.filter(item => !filtros.unidade || item.unidade === filtros.unidade).forEach(item => {

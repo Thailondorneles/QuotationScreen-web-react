@@ -35,7 +35,7 @@ test('autoriza detalhes após localizar o cliente na carteira paginada e evita c
     chamadas.push(rota);
     if (rota !== 'clientes') return { data: { items: [] } };
     assert.equal(params.cod_rep_externo, 12);
-    const primeira = params.offset === 0;
+    const primeira = Number(params.offset) === 0;
     return { data: { items: [{ cod_pessoa: primeira ? 56 : 78, cod_rep_externo: '12' }], hasMore: primeira } };
   } });
 
@@ -45,7 +45,8 @@ test('autoriza detalhes após localizar o cliente na carteira paginada e evita c
     consultar('ClienteDetalhado/78', {}, 12),
     consultar('representantesCliente/78', {}, 12),
   ]);
-  assert.deepEqual(chamadas.slice(2), ['clientes', 'clientes', 'ClienteDetalhado/78', 'representantesCliente/78']);
+  // A carteira lida na primeira validação é reaproveitada: só os detalhes vão ao ORDS.
+  assert.deepEqual(chamadas.slice(2), ['ClienteDetalhado/78', 'representantesCliente/78']);
 });
 
 test('consulta propostas aguardando com a paginação e o representante da sessão', async () => {
@@ -59,4 +60,33 @@ test('consulta propostas aguardando com a paginação e o representante da sess�
     offset: '25', limit: '25', cod_rep_externo: '99', situacao: '37'
   }, 12, true);
   assert.equal(resposta.data.items.length, 1);
+});
+
+test('relê a carteira depois da validade e não guarda falhas', async () => {
+  let instante = 0;
+  let leituras = 0;
+  let falhar = true;
+  const consultar = criarConsultaCarteira({ get: async () => {
+    leituras += 1;
+    if (falhar) throw new Error('ORDS indisponível');
+    return { data: { items: [{ cod_pessoa: 56, cod_rep_externo: '12' }] } };
+  } }, { ttlCarteira: 1000, agora: () => instante });
+
+  await assert.rejects(consultar.pertenceACarteira('56', 12), /ORDS indisponível/);
+  falhar = false;
+  assert.equal(await consultar.pertenceACarteira('56', 12), true);
+  assert.equal(await consultar.pertenceACarteira('57', 12), false);
+  assert.equal(leituras, 2);
+  instante = 1001;
+  assert.equal(await consultar.pertenceACarteira('56', 12), true);
+  assert.equal(leituras, 3);
+});
+
+test('mantém a carteira de cada representante separada', async () => {
+  const consultar = criarConsultaCarteira({ get: async (_rota, { params }) => ({
+    data: { items: [{ cod_pessoa: params.cod_rep_externo === 12 ? 56 : 78, cod_rep_externo: String(params.cod_rep_externo) }] }
+  }) });
+  assert.equal(await consultar.pertenceACarteira('56', 12), true);
+  assert.equal(await consultar.pertenceACarteira('56', 13), false);
+  assert.equal(await consultar.pertenceACarteira('78', 13), true);
 });

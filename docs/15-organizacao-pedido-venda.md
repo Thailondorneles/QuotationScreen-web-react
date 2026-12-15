@@ -36,9 +36,7 @@ Os módulos de ações estão separados em `clientes`, `operacoes`, `precificaca
 - O Express lê a composição da cotação com os cabeçalhos `id` e `versao` no ORDS. `acoes/carregarItensCotacao.js` recupera cadastros, preserva quantidade, preço, custo cotado e seleção salvos e ordena por `numItem`. `useTributacaoOracle` é usado no cadastro editável. Os contadores são restaurados para que novos produtos não reutilizem números existentes. [Histórico e criação de uma nova versão](18-consulta-e-historico-pedidos.md)
 - `domain/pedido/itensPersistencia.js` monta o JSON de todas as alternativas. O preço original da lista é capturado em `acoes/precificacao.js` antes da negociação. Fretes, observações e endereços ainda dependem de suas próprias APIs de persistência.
 
-## Verificação da separação
-
-### Persistência e confirmação no NL
+## Persistência e confirmação no NL
 
 - `useConfirmarSaida` compara as entradas com o estado inicial carregado ou a última gravação bem-sucedida. Usa o bloqueio do React Router para Voltar/navegação interna e `beforeunload` para fechar, recarregar ou sair para outro site. O navegador define a mensagem nesse último caso.
 - A restauração consulta cadastros do cabeçalho e itens em paralelo; catálogo e detalhes dos produtos também são independentes. A paginação do catálogo permanece necessária enquanto não houver uma consulta de cadastro por códigos. Os cálculos por item mantêm a concorrência limitada existente.
@@ -48,13 +46,3 @@ Os módulos de ações estão separados em `clientes`, `operacoes`, `precificaca
 - `POST EsPePedidos/integracao` recebe somente `numSeqPedido`, `numPedidoMatriz` e `numPedidoFilial`. Os números completos são strings como `"85432/1"`; unidade sem pedido recebe `null`. A API deve gravar esses valores e definir status 1. O cabeçalho não é reenviado após o NL.
 - Falhas parciais registram os números disponíveis e mostram a pendência. A tela só anuncia conclusão depois de confirmar número e complemento. O Express já encaminha `POST EsPePedidos/integracao`.
 
-Foram comparados com uma cópia anterior à refatoração:
-
-- Os corpos de 102 funções extraídas, três auxiliares visuais e sete blocos JSX.
-- A inicialização de estados e referências e os nove efeitos.
-- O HTML renderizado e as dependências dos efeitos em cinco cenários: vazio, preenchido, triangulação, carregamento e erro.
-- 54 combinações de cálculos de tributos/sobra e 11 cenários de validação.
-- Payloads completos do ERP para matriz e filial, dados da proposta e observações.
-- Fluxos assíncronos de salvar novamente, falha ao salvar, integração total e integração parcial, com serviços simulados.
-
-Os scripts de verificação e a cópia temporária foram removidos após a validação, conforme solicitado. Essas comparações locais não substituem a conferência de integração no ambiente conectado ao ORDS e ao ERP.

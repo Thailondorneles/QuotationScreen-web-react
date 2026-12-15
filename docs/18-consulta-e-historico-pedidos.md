@@ -73,9 +73,9 @@ Os dois fluxos gravam pelo `POST EsPePedidosIns`, que deve estar publicado com o
 
 O Express confirma a nova versão no retorno do cabeçalho e verifica o rascunho atual antes de gravar cada dependência. Os POSTs das dependências continuam direcionados pelo ORDS à versão atual. Com um processo Express, a operação bloqueia gravações concorrentes da mesma cotação enquanto a cópia está em andamento. A retomada após falha usa a mesma chave e o progresso mantido em memória nesse processo. Um reinício do processo ou gravações por outras instâncias ou clientes do ORDS exigem conferência da versão no histórico. Para garantir atomicidade entre todos os POSTs em múltiplas instâncias, o Oracle precisa gravar a composição em uma única transação ou vincular as gravações ao destino explicitamente.
 
-### `DELETE EsPePedidos`
+### Exclusão: `POST EsPePedidos`
 
-O Express envia somente `id` como cabeçalho de negócio. O ORDS deve validar e excluir o pedido inteiro na mesma transação. A autorização, a verificação de todas as versões em `STATUS_COTACAO = 0` e a ausência dos dois números de integração devem valer até a conclusão da exclusão. O handler deve excluir dependentes e versões preservando os registros de log. Use os nomes e vínculos já implantados para filhos e logs. A confirmação esperada é HTTP `200` com `success: true`. O Express propaga `400`, `404`, `409` e `500` e trata uma resposta `200` com `success: false` como falha do ORDS em confirmar a operação.
+O React chama `DELETE /api/unimed/EsPePedidos/:id`. O Express repassa ao ORDS como `POST EsPePedidos`, porque é o handler POST desse recurso que exclui o pedido, e envia somente `id` como cabeçalho de negócio, sem corpo. O handler recusa a exclusão quando recebe o cabeçalho `versao`. O ORDS deve validar e excluir o pedido inteiro na mesma transação. A autorização, a verificação de todas as versões em `STATUS_COTACAO = 0` e a ausência dos dois números de integração devem valer até a conclusão da exclusão. O handler deve excluir dependentes e versões preservando os registros de log. Use os nomes e vínculos já implantados para filhos e logs. A confirmação esperada é HTTP `200` com `success: true`. O Express propaga `400`, `404`, `409` e `500` e trata uma resposta `200` com `success: false` como falha do ORDS em confirmar a operação.
 
 ## Validação em homologação
 

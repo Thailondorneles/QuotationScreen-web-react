@@ -1,8 +1,5 @@
 # 08 — Suporte e troubleshooting
 
-> **07/10/2026:** referencias a conexao direta, pool, SQL e log Oracle neste documento descrevem a implementacao anterior. O backend atual usa HTTP para dados e auditoria: consulte [Acesso a dados por APIs](16-acesso-dados-apis.md). Nao configure credenciais ou bibliotecas Oracle neste projeto.
-
-
 ## 1. Objetivo e escopo
 
 Este guia orienta o diagnóstico e a recuperação de incidentes na tela de Pedido de Venda, nas consultas ORDS, na cotação SimFrete, na emissão de propostas e na integração com o ERP.
@@ -34,7 +31,7 @@ Antes de atualizar a página ou repetir uma operação, registre:
 | Requisição HTTP | URL, status, duração e resposta, sem credenciais |
 | Auditoria da integração | INTEGRADO, ERRO ou ausência de registro |
 
-Não compartilhe tokens, senhas, string de conexão Oracle, payload integral com dados pessoais ou conteúdo completo de CLOB em chamados sem controle de acesso.
+Não compartilhe tokens, senhas, payload integral com dados pessoais ou conteúdo completo de CLOB em chamados sem controle de acesso.
 
 ## 3. Triagem inicial
 
@@ -173,21 +170,18 @@ No Network do navegador, confira POST /api/auth/login e GET /api/auth/sessao. O 
 
 - pesquisar novamente o cliente;
 - selecionar manualmente operação, pagamento e representante quando o cadastro permitir;
-- se houver itens já adicionados, revisar preços e impostos após qualquer troca de contexto.
-
-> **Ponto de atenção atual:** trocar manualmente a condição de pagamento não dispara o mesmo recálculo global existente para a operação. Para uma simulação confiável, após a troca remova e adicione novamente os itens ou recarregue o contexto até que essa dependência seja corrigida em código.
+- se houver itens já adicionados, aguardar o novo cálculo Oracle após a troca de cliente, operação ou condição e revisar preços e impostos.
 
 ### 4.4 Item aparece sem tributação ou não pode ser marcado
 
 **Significado atual**
 
-`num_seq_busca` nulo ou ausente na resposta de impostos caracteriza item sem tributação.
+O `calcularTributacao` devolve `semTributacao: true` para o item que não tem tributação na unidade.
 
 **Verificações**
 
-- operação, cliente, unidade e condição usados na URL de `impostos`;
-- resposta fiscal das unidades 201 e 203 separadamente;
-- existência de `num_seq_busca`;
+- cliente, operação, condição e unidade enviados no `POST calcularTributacao`;
+- valor de `semTributacao` de cada linha da resposta, em 201 e 203;
 - cadastro tributário no sistema de origem.
 
 **Recuperação**
@@ -205,14 +199,10 @@ No Network do navegador, confira POST /api/auth/login e GET /api/auth/sessao. O 
 - frete rateado ou removido;
 - preço digitado com vírgula e convertido de forma diferente por algum fluxo;
 - classificação AC/MMT atualizada;
-- cache fiscal com até cinco minutos;
-- mutação da resposta fiscal cacheada no tratamento de DIFAL;
 - arredondamento visual da sobra em duas casas versus preço em quatro casas.
 
 **Verificações**
 
-- capture a resposta de `impostos` antes e depois;
-- compare `vlr_item`, `vlr_medio`, percentuais, ST/DIFAL e frete do item;
 - confirme se o preço foi realmente editado ou apenas recebeu foco;
 - confira o valor bruto com quatro casas;
 - verifique a classificação em `itensClassificacao`.
@@ -223,10 +213,6 @@ No Network do navegador, confira POST /api/auth/login e GET /api/auth/sessao. O 
 - refaça cliente, operação, pagamento e itens na ordem correta;
 - recote o frete depois de alterar quantidade ou contexto;
 - não compense manualmente uma divergência fiscal sem validação do responsável tributário.
-
-**Melhoria recomendada**
-
-Não modificar `response.data` da consulta fiscal. Hoje o tratamento de DIFAL altera `per_subst_trib` no objeto que pode estar cacheado; deve trabalhar sobre uma cópia imutável.
 
 ### 4.6 Cotação de frete falha
 
@@ -242,7 +228,6 @@ Não modificar `response.data` da consulta fiscal. Hoje o tratamento de DIFAL al
 - cliente possui `cod_cidade` numérico;
 - todos os itens marcados possuem quantidade positiva;
 - payload tem origem, destino, volume, peso e valor total válidos;
-- preço localizado como `9,30` não virou `null` no JSON;
 - credenciais `SIMFRETE_USER` e `SIMFRETE_PASS` estão válidas;
 - conectividade do backend com o endpoint externo;
 - logs do backend no mesmo horário.
@@ -256,7 +241,6 @@ Não modificar `response.data` da consulta fiscal. Hoje o tratamento de DIFAL al
 
 **Pontos de atenção atuais**
 
-- `Number("9,30")` não é uma conversão válida no payload atual do frete;
 - a unidade 201 é reconhecida comparando a origem com a string `"92120190"`; retorno numérico pode ser classificado incorretamente;
 - centavos podem divergir porque cada parcela do rateio é arredondada separadamente.
 
@@ -264,12 +248,12 @@ Não modificar `response.data` da consulta fiscal. Hoje o tratamento de DIFAL al
 
 **Comportamento atual**
 
-O payload envia `desEndereco`, `desLogradouro`, `codLogradouro`, `desBairro`, `codCidade`, `numCep` e `numLogradouro`. Complemento, referência, UF e descrição da cidade não são enviados.
+O payload envia `desEndereco`, `desLogradouro`, `codTipoLogradouro`, `desReferencia`, `desBairro`, `codCidade`, `numCep`, `numLogradouro` e `dtaTransacao`. Complemento, UF e descrição da cidade não são enviados.
 
 **Verificações**
 
 - tipo de logradouro foi carregado e corresponde exatamente a um `des_tipo`;
-- `codLogradouro` está presente no payload;
+- `codTipoLogradouro` está presente no payload;
 - cidade contém o código IBGE;
 - CEP e número não foram enviados como zero;
 - data de carga possui o formato aceito pelo ERP.
@@ -278,7 +262,7 @@ O payload envia `desEndereco`, `desLogradouro`, `codLogradouro`, `desBairro`, `c
 
 - selecionar novamente tipo, CEP e cidade;
 - revisar o JSON antes de reenviar;
-- ausência de complemento ou referência é limitação atual, não falha da API;
+- ausência de complemento é limitação atual, não falha da API;
 - não reenviar um pedido já integrado apenas para corrigir endereço sem seguir o procedimento funcional do ERP.
 
 ### 4.8 PDF ou Excel não é baixado
@@ -360,6 +344,7 @@ Depois consulte o controle Oracle e o ERP. Timeout significa resultado desconhec
 |---|---|
 | inicio | Corpo, unidade e sequencial da cotação |
 | consultar_cotacao | Resposta do ORDS a `GET EsPePedidos` com cabeçalho `id` e versão atual |
+| validar_cotacao | Conferência contra o Oracle e a versão salva: cálculo, preços, frete, situação, portador e posição |
 | montar_payload_erp | Dados da unidade e formatação do payload |
 | post_erp | Status e retorno do NL, seguido do registro de auditoria via ORDS |
 
@@ -426,7 +411,7 @@ Ao anexar logs:
 - inclua intervalo de tempo e fuso;
 - preserve `etapa`, status HTTP e número;
 - masque cliente quando o chamado não exigir identificação;
-- remova credenciais, tokens, senhas e string Oracle;
+- remova credenciais, tokens e senhas;
 - evite anexar payload ou resposta integral.
 
 ## 11. Escalonamento
@@ -448,6 +433,6 @@ Ao anexar logs:
 2. Usar logs estruturados com duração, unidade, etapa e número, sem payload integral.
 3. Criar health checks de prontidão para as APIs externas.
 4. Criar painel de erros e de pedidos pendentes de reconciliação.
-6. Implementar idempotência por tentativa/unidade.
-7. Padronizar tratamento de erros em modal, eliminando falhas silenciosas e `alert()`.
-8. Registrar versão do frontend/backend em logs e no health check.
+5. Implementar idempotência por tentativa/unidade.
+6. Padronizar tratamento de erros em modal, eliminando falhas silenciosas e `alert()`.
+7. Registrar versão do frontend/backend em logs e no health check.

@@ -127,6 +127,26 @@ test('separa IVA pendente, ICMS provisório e item sem tributação de um valor 
     expect(() => validarTributacaoErp(resultado, [203])).not.toThrow();
 });
 
+test('aceita item sem preço na lista no formato devolvido pelo handler para o ORA-20007', () => {
+    const entrada = payload.itens[0];
+    const zerado = { baseCalculo: 0, aliquotaAplicada: 0, valor: 0 };
+    const semPreco = {
+        seq: entrada.seq, codItem: entrada.codItem, codUnidade: entrada.codUnidade, quantidade: entrada.quantidade,
+        selecionado: true, precoUnitarioOriginal: null, precoUnitarioNegociado: null, valorVendaTotal: 0,
+        custoUnitarioMedio: entrada.custoUnitarioMedio, valorCustoTotal: 0, codListaPreco: null,
+        semTributacao: true, semPreco: true, statusIva: 'PENDENTE', motivoIvaPendente: 'SEM_PRECO', icmsProvisorio: true,
+        tributos: Object.fromEntries(['icms', 'ipi', 'fcp', 'difal', 'st', 'pis', 'cofins', 'icmsDesonerado', 'cbs', 'ibsUf', 'ibsMun']
+            .map(chave => [chave, zerado])),
+        componentesBases: { venda: 0 }, freteCustoRateado: 0, freteCobradoNaNota: 0, freteConsideradoNaSobra: 0,
+        tipoCobranca: 'CIF', totalIva: null, totalComIva: null, totalImpostos: 0, impostosSobreSobra: 0,
+        sobraBruta: 0, sobraReal: 0, sobraPercentual: 0
+    };
+    const total = { ...hml.totaisUnidade[0], totalIva: null, totalComIva: null, statusIva: 'PENDENTE' };
+    const resultado = mapearTributacaoOracle({ ...hml, items: [semPreco, hml.items[1]], totaisUnidade: [total, hml.totaisUnidade[1]] }, payload);
+    expect(resultado.itens.get(entrada.seq)).toMatchObject({ semTributacao: true, precoUnitarioOriginal: null });
+    expect(() => validarTributacaoErp(resultado, [entrada.codUnidade])).toThrow('SEM_PRECO');
+});
+
 test('aceita unidade sem seleção ausente do resumo e usa somente o fallback de percentual de frete', () => {
     const novo = { ...payload, itens: [{ ...payload.itens[0], selecionado: 0 }, payload.itens[1]] };
     const total = { ...hml.totaisUnidade[1], freteCustoRateado: 40, fretePercentual: null };

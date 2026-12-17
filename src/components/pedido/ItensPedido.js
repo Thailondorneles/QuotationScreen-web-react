@@ -22,6 +22,7 @@ function classificacaoSobra(item) {
 
 const MOTIVOS_IVA = {
     SEM_TRIBUTACAO: 'Item sem tributação',
+    SEM_PRECO: 'Item sem preço na lista desta unidade',
     QUANTIDADE_OU_PRECO_ZERO: 'Quantidade ou preço zerado',
     INDICADORES_IVA_INCOMPLETOS: 'Indicadores fiscais incompletos',
     ALIQUOTAS_IVA_INCOMPLETAS: 'Alíquotas de IVA incompletas',

@@ -1,6 +1,6 @@
 export function NotasItemCliente({ consulta, codCliente, codItem }) {
-    const pronta = consulta?.codigo === codCliente && consulta.status === 'pronto';
-    const erro = consulta?.codigo === codCliente && consulta.status === 'erro';
+    const pronta = consulta?.codigo === codCliente && consulta?.status === 'pronto';
+    const erro = consulta?.codigo === codCliente && consulta?.status === 'erro';
     const item = pronta ? consulta.items[String(codItem)] : null;
     const valor = campo => pronta ? (item?.[campo] ?? 0) : !codCliente ? '-' : erro ? 'Indisponível' : 'Carregando...';
     return <div>

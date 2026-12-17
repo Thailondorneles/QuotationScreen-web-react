@@ -73,9 +73,3 @@ export function getItensAcordos({ codItem, codCliente, offset = 0, limit = 25 })
         params: { offset, limit }
     }));
 }
-
-export function getItemUltimaCompra({ codItem, codCliente, offset = 0, limit = 25 }) {
-    return unimedApi.get(`itensUltimaCompra/${codItem}/${codCliente}`, {
-        params: { offset, limit }
-    });
-}

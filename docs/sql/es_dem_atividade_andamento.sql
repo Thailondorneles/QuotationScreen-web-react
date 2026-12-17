@@ -11,6 +11,22 @@ BEGIN
 END;
 /
 
+-- A proposta passa a aceitar APRESENTADO, FECHADO e PERDIDO. NULL continua valendo
+-- como apresentada (registros antigos e propostas criadas sem andamento).
+-- Na negociação, o IS NOT NULL é necessário: um CHECK com NULL em IN (...) não recusa a linha.
+ALTER TABLE ES_DEM_ATIVIDADE DROP CONSTRAINT ck_es_dem_ativ_andamento;
+
+ALTER TABLE ES_DEM_ATIVIDADE ADD CONSTRAINT ck_es_dem_ativ_andamento CHECK (
+    (tip_atividade = 'NEGOCIACAO'
+        AND sta_andamento IS NOT NULL
+        AND sta_andamento IN ('EM_ANDAMENTO', 'FECHADO', 'PERDIDO'))
+    OR
+    (tip_atividade = 'PROPOSTA'
+        AND (sta_andamento IS NULL OR sta_andamento IN ('APRESENTADO', 'FECHADO', 'PERDIDO')))
+    OR
+    (tip_atividade NOT IN ('NEGOCIACAO', 'PROPOSTA') AND sta_andamento IS NULL)
+);
+
 CREATE OR REPLACE PROCEDURE es_dem_alterar_andamento (
     p_seq_atividade IN es_dem_atividade.seq_atividade%TYPE,
     p_cod_cliente IN es_dem_atividade.cod_cliente%TYPE,

@@ -50,6 +50,8 @@ Efeito:
 
 O `calcularTributacao` devolve `semTributacao: true` para o item que não tem tributação na unidade.
 
+O item sem preço na lista escolhida para a unidade (`ORA-20007` da procedure) volta da mesma forma, com `semPreco: true`, `motivoIvaPendente: "SEM_PRECO"` e preço `null`, em vez de derrubar o lote inteiro. O handler está em [`docs/sql/calcular_tributacao_post.sql`](sql/calcular_tributacao_post.sql).
+
 Consequências:
 
 - item recebe destaque visual;
